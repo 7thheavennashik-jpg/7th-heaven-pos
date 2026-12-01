@@ -3243,6 +3243,79 @@ document.addEventListener("click", function(e) {
   }
 });
 setTimeout(renderAdminFixedOverheads, 600);
+  // ============================================================
+// INCLUDE FIXED MONTHLY OVERHEADS PAID IN MONTHLY REPORT & PROFIT SPLIT
+// ============================================================
+function parseRupeeText(elId) {
+  var el = document.getElementById(elId);
+  if (!el) return 0;
+  return parseFloat(el.textContent.replace(/[^0-9.-]/g, "")) || 0;
+}
+
+function getFixedOverheadsPaidTotal(ymKey) {
+  var rows = getFixedOverheadsForMonth(ymKey);
+  return rows.reduce(function(sum, r) { return sum + (Number(r.paid) || 0); }, 0);
+}
+
+function applyFixedOverheadsToMonthlySummary() {
+  var area = document.getElementById("monthlyReportArea");
+  if (!area || area.style.display === "none") return;
+
+  var ymKey = getSelectedMonthlyReportKey();
+  var fixedPaid = getFixedOverheadsPaidTotal(ymKey);
+  if (fixedPaid <= 0) return;
+
+  var totalSales = parseRupeeText("mRepSales");
+  var dailyExp = parseRupeeText("mRepExp");
+  var spoilage = parseRupeeText("mRepWaste");
+
+  var combinedExp = dailyExp + fixedPaid;
+  var newNetSales = totalSales - combinedExp - spoilage;
+
+  var expEl = document.getElementById("mRepExp");
+  var netEl = document.getElementById("mRepNet");
+  if (expEl) expEl.textContent = "₹" + combinedExp.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (netEl) netEl.textContent = "₹" + newNetSales.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // Recalculate each partner's share line inside mRepPartners based on their existing (%)
+  var partnersBox = document.getElementById("mRepPartners");
+  if (partnersBox) {
+    var rows = partnersBox.querySelectorAll("div");
+    rows.forEach(function(row) {
+      var match = row.textContent.match(/\(([\d.]+)%\)/);
+      if (match) {
+        var pct = parseFloat(match[1]) || 0;
+        var shareAmt = (newNetSales * pct) / 100;
+        var formatted = "₹" + shareAmt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var spans = row.querySelectorAll("span, strong, b");
+        if (spans.length > 0) {
+          spans[spans.length - 1].textContent = formatted;
+        }
+      }
+    });
+  }
+}
+
+if (typeof generateMonthlyReport === "function") {
+  var origGenerateMonthlyReport = generateMonthlyReport;
+  generateMonthlyReport = function() {
+    origGenerateMonthlyReport.apply(this, arguments);
+    applyFixedOverheadsToMonthlySummary();
+  };
+}
+
+// Live-recalculate the Monthly Summary whenever Admin updates a Fixed Overhead row
+if (typeof updateFixedOverheadField === "function") {
+  var origUpdateFixedOverhead = updateFixedOverheadField;
+  updateFixedOverheadField = function() {
+    origUpdateFixedOverhead.apply(this, arguments);
+    if (typeof generateMonthlyReport === "function") {
+      var area = document.getElementById("monthlyReportArea");
+      if (area && area.style.display !== "none") generateMonthlyReport();
+    }
+  };
+}
+
 </script>
 </body>
 </html>
