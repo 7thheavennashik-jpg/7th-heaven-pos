@@ -471,6 +471,7 @@
         <div class="form-group" style="margin:0;"><label>Select Month</label><input type="month" id="monthlyReportMonth"></div>
         <button class="btn-p" onclick="generateMonthlyReport()">Generate Monthly Summary</button>
         <button class="btn-p" style="background:#2E7D32;" onclick="exportMonthlyReportToExcel()">📥 Download Monthly Excel (.xlsx)</button>
+        <button class="btn-p" style="background:#117864;" onclick="sendMonthlyBackupAndEmail()">Backup to Drive &amp; Email Partners</button>
       </div>
       <div id="monthlyReportArea" style="display:none;">
         <div class="report-box" id="monthlyPrintContainer">
@@ -3315,7 +3316,136 @@ if (typeof updateFixedOverheadField === "function") {
     }
   };
 }
+// ============================================================
+// 1. AUTO-ADD "FIXED OVERHEADS" SHEET TO MONTHLY EXCEL (.xlsx)
+// ============================================================
+if (typeof XLSX !== "undefined" && typeof XLSX.writeFile === "function" && !XLSX._fixedOverheadsHooked) {
+  var origXlsxWriteFile = XLSX.writeFile;
+  XLSX.writeFile = function(wb, filename, opts) {
+    try {
+      var panelMonthly = document.getElementById("panel-monthly");
+      var isMonthlyTabOpen = panelMonthly && panelMonthly.classList.contains("active");
+      if (isMonthlyTabOpen && typeof getSelectedMonthlyReportKey === "function" && typeof getFixedOverheadsForMonth === "function") {
+        var ymKey = getSelectedMonthlyReportKey();
+        var rows = getFixedOverheadsForMonth(ymKey);
+        var sheetData = [
+          ["#", "Description", "Budget Amount (INR)", "Date of Payment", "Amount Paid (INR)", "Payment Mode", "Remarks"]
+        ];
+        var totalBudget = 0, totalPaid = 0;
+        rows.forEach(function(r, i) {
+          var b = Number(r.budget) || 0;
+          var p = Number(r.paid) || 0;
+          totalBudget += b;
+          totalPaid += p;
+          sheetData.push([i + 1, r.desc || "", b, r.date || "", p, r.mode || "", r.remarks || ""]);
+        });
+        sheetData.push(["", "TOTAL FIXED OVERHEADS", totalBudget, "", totalPaid, "", ""]);
+        var ws = XLSX.utils.aoa_to_sheet(sheetData);
+        XLSX.utils.book_append_sheet(wb, ws, "Fixed Overheads");
+      }
+    } catch (err) {
+      console.error("Fixed Overheads Excel hook error:", err);
+    }
+    return origXlsxWriteFile.apply(this, arguments);
+  };
+  XLSX._fixedOverheadsHooked = true;
+}
 
+// ============================================================
+// 2. MONTHLY REPORT DRIVE BACKUP & 5-PARTNER EMAIL
+// ============================================================
+var MONTHLY_BACKUP_WEBAPP_URL = (typeof SCRIPT_URL !== "undefined" && SCRIPT_URL)
+  ? SCRIPT_URL
+  : ((typeof CLOUD_URL !== "undefined" && CLOUD_URL) ? CLOUD_URL : "PASTE_YOUR_WEB_APP_URL_HERE");
+
+function sendMonthlyBackupAndEmail() {
+  if (typeof isFixedOverheadAdmin === "function" && !isFixedOverheadAdmin()) {
+    alert("Only Admin can send the Monthly Backup & Partner Email.");
+    return;
+  }
+  if (!MONTHLY_BACKUP_WEBAPP_URL || MONTHLY_BACKUP_WEBAPP_URL.indexOf("PASTE_YOUR") === 0) {
+    alert("Please paste your Google Apps Script Web App URL into MONTHLY_BACKUP_WEBAPP_URL.");
+    return;
+  }
+
+  // Ensure the Monthly Summary is generated before reading totals
+  var area = document.getElementById("monthlyReportArea");
+  if ((!area || area.style.display === "none") && typeof generateMonthlyReport === "function") {
+    generateMonthlyReport();
+  }
+
+  var ymKey = getSelectedMonthlyReportKey();
+  var totalSales = parseRupeeText("mRepSales");
+  var totalExp = parseRupeeText("mRepExp");
+  var spoilage = parseRupeeText("mRepWaste");
+  var netSales = parseRupeeText("mRepNet");
+  var fixedRows = getFixedOverheadsForMonth(ymKey);
+  var fixedPaidTotal = getFixedOverheadsPaidTotal(ymKey);
+
+  // Read the 5 partner profit-sharing lines directly from the rendered summary
+  var partnerLines = [];
+  var partnersBox = document.getElementById("mRepPartners");
+  if (partnersBox) {
+    partnersBox.querySelectorAll("div").forEach(function(row) {
+      var txt = row.textContent.replace(/\s+/g, " ").trim();
+      if (txt) partnerLines.push(txt);
+    });
+  }
+
+  var csvLines = [
+    "MONTHLY SUMMARY (" + ymKey + "),AMOUNT (INR)",
+    "Total Sales," + totalSales,
+    "Total Expenses (Daily + Fixed Overheads)," + totalExp,
+    "Fixed Overheads Paid," + fixedPaidTotal,
+    "Spoilage Cost (40%)," + spoilage,
+    "Net Sales (Distributable Profit)," + netSales,
+    "",
+    "PARTNER PROFIT SHARING",
+  ];
+  partnerLines.forEach(function(line) { csvLines.push('"' + line.replace(/"/g, '""') + '"'); });
+  csvLines.push("");
+  csvLines.push("#,Fixed Overhead Description,Budget (INR),Date Paid,Amount Paid (INR),Payment Mode,Remarks");
+  fixedRows.forEach(function(r, i) {
+    csvLines.push([
+      i + 1,
+      '"' + String(r.desc || "").replace(/"/g, '""') + '"',
+      Number(r.budget) || 0,
+      r.date || "",
+      Number(r.paid) || 0,
+      '"' + String(r.mode || "").replace(/"/g, '""') + '"',
+      '"' + String(r.remarks || "").replace(/"/g, '""') + '"'
+    ].join(","));
+  });
+
+  var reportText =
+    "MONTHLY SALES, OVERHEADS & PARTNER PROFIT SHARING (" + ymKey + ")\n" +
+    "--------------------------------------------------\n" +
+    "Total Sales: Rs. " + totalSales.toLocaleString("en-IN", { minimumFractionDigits: 2 }) + "\n" +
+    "Total Expenses (Daily + Fixed Paid): Rs. " + totalExp.toLocaleString("en-IN", { minimumFractionDigits: 2 }) + "\n" +
+    "  (Includes Fixed Overheads Paid: Rs. " + fixedPaidTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 }) + ")\n" +
+    "Spoilage Cost (40%): Rs. " + spoilage.toLocaleString("en-IN", { minimumFractionDigits: 2 }) + "\n" +
+    "NET SALES (PROFIT): Rs. " + netSales.toLocaleString("en-IN", { minimumFractionDigits: 2 }) + "\n\n" +
+    "PARTNER PROFIT SHARING (AGREED %):\n" +
+    partnerLines.join("\n");
+
+  fetch(MONTHLY_BACKUP_WEBAPP_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      reportType: "MONTHLY",
+      label: ymKey,
+      subject: "7th Heaven Nashik – Monthly Report & Profit Sharing (" + ymKey + ")",
+      reportText: reportText,
+      csvContent: csvLines.join("\n"),
+      rawData: { month: ymKey, fixedOverheads: fixedRows, totalSales: totalSales, totalExp: totalExp, netSales: netSales }
+    })
+  }).then(function() {
+    alert("Monthly Report (" + ymKey + ") backed up to Google Drive and emailed to all 5 partners!");
+  }).catch(function(err) {
+    alert("Monthly backup failed: " + err);
+  });
+}
 </script>
 </body>
 </html>
