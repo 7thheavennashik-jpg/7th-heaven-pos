@@ -488,6 +488,47 @@
           <div id="mRepPartners" style="background:#FFF;border:1px solid var(--rule);padding:10px 12px;line-height:1.9;"></div>
                  </div>
       </div>
+      <!-- ADMIN-ONLY FIXED MONTHLY OVERHEADS -->
+<div id="adminFixedOverheadsSection" style="display:none; margin-top:18px; background:#FFFDF9; border:1px solid #C0CA33; border-radius:6px; padding:14px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+    <div>
+      <strong style="color:#4A1521; font-size:15px;">FIXED MONTHLY OVERHEADS (Admin Only)</strong>
+      <span id="fixedOverheadsMonthLabel" style="margin-left:8px; font-size:12px; color:#666; font-weight:600;"></span>
+    </div>
+    <button type="button" onclick="addFixedOverheadRow()"
+      style="background:#4A1521; color:#FFF; border:none; border-radius:4px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer;">
+      + Add Overhead Row
+    </button>
+  </div>
+
+  <div style="overflow-x:auto;">
+    <table style="width:100%; border-collapse:collapse; font-size:12px; background:#FFF;">
+      <thead>
+        <tr style="background:#4A1521; color:#FFF; text-align:left;">
+          <th style="padding:7px; border:1px solid #CCC; width:36px; text-align:center;">#</th>
+          <th style="padding:7px; border:1px solid #CCC; min-width:190px;">Description</th>
+          <th style="padding:7px; border:1px solid #CCC; width:130px; text-align:right;">Budget Amount (₹)</th>
+          <th style="padding:7px; border:1px solid #CCC; width:125px;">Date of Payment</th>
+          <th style="padding:7px; border:1px solid #CCC; width:125px; text-align:right;">Amount Paid (₹)</th>
+          <th style="padding:7px; border:1px solid #CCC; min-width:140px;">Payment Mode</th>
+          <th style="padding:7px; border:1px solid #CCC; min-width:150px;">Remarks</th>
+          <th style="padding:7px; border:1px solid #CCC; width:36px; text-align:center;">Del</th>
+        </tr>
+      </thead>
+      <tbody id="fixedOverheadsTbody"></tbody>
+      <tfoot>
+        <tr style="background:#F4E8EC; font-weight:700;">
+          <td colspan="2" style="padding:8px; border:1px solid #CCC; color:#4A1521;">TOTAL FIXED OVERHEADS</td>
+          <td id="fixedOverheadsTotalBudget" style="padding:8px; border:1px solid #CCC; text-align:right; color:#4A1521;">₹0.00</td>
+          <td style="padding:8px; border:1px solid #CCC;"></td>
+          <td id="fixedOverheadsTotalPaid" style="padding:8px; border:1px solid #CCC; text-align:right; background:#FFF59D; color:#111;">₹0.00</td>
+          <td colspan="3" style="padding:8px; border:1px solid #CCC;"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
     </section>
 
     <!-- PANEL 4: POS & INVOICES -->
@@ -3035,6 +3076,173 @@ if (typeof renderCounterDenomination === "function") {
 recalculateAllCashDetails();
 setTimeout(recalculateAllCashDetails, 350);
 setTimeout(recalculateAllCashDetails, 1000);
+  // ============================================================
+// ADMIN-ONLY FIXED MONTHLY OVERHEADS (Editable & Month-Wise)
+// ============================================================
+var FIXED_OVERHEADS_STORAGE_KEY = "7th_heaven_fixed_overheads_v1";
+
+var DEFAULT_FIXED_OVERHEADS = [
+  { desc: "Shop Rent", budget: 66000, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Chef Room Rent", budget: 9000, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Chef Salary - 3D", budget: 28000, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Chef Salary - Normal", budget: 18000, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Chef Salary - Helper", budget: 0, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Chef's Food Allowance (3 person)", budget: 4000, date: "", paid: 0, mode: "Cash", remarks: "" },
+  { desc: "Counter Staff 1 Salary", budget: 0, date: "", paid: 0, mode: "Bank Transfer, UPI, Cash", remarks: "" },
+  { desc: "Counter Staff 2 Salary (Lady)", budget: 15000, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Management Allowance", budget: 15000, date: "", paid: 0, mode: "Bank Transfer, UPI, Cash", remarks: "" },
+  { desc: "Travel Expenses (mgt)", budget: 2500, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "House Keeping (Security) Salary", budget: 4500, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Electricity Bill (approx)", budget: 0, date: "", paid: 0, mode: "UPI", remarks: "" },
+  { desc: "Royalty to the company", budget: 25000, date: "", paid: 0, mode: "Bank Transfer", remarks: "" },
+  { desc: "Other", budget: 0, date: "", paid: 0, mode: "", remarks: "" }
+];
+
+function isFixedOverheadAdmin() {
+  if (typeof isAdminRoleOnly === "function") return isAdminRoleOnly();
+  return document.body.innerText.indexOf("Admin (Full Master Access)") !== -1;
+}
+
+function getSelectedMonthlyReportKey() {
+  var monthInput = document.querySelector('#panel-monthly input[type="month"]');
+  if (monthInput && monthInput.value) return monthInput.value; // e.g., "2026-11"
+  var now = new Date();
+  var mm = String(now.getMonth() + 1).padStart(2, "0");
+  return now.getFullYear() + "-" + mm;
+}
+
+function getFixedOverheadsStore() {
+  if (typeof state !== "undefined" && state.fixedOverheadsByMonth) {
+    return state.fixedOverheadsByMonth;
+  }
+  try {
+    return JSON.parse(localStorage.getItem(FIXED_OVERHEADS_STORAGE_KEY) || "{}");
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveFixedOverheadsStore(storeObj) {
+  localStorage.setItem(FIXED_OVERHEADS_STORAGE_KEY, JSON.stringify(storeObj));
+  if (typeof state !== "undefined") {
+    state.fixedOverheadsByMonth = storeObj;
+    if (typeof saveState === "function") saveState();
+    if (typeof syncToCloud === "function") syncToCloud();
+  }
+}
+
+function getFixedOverheadsForMonth(ymKey) {
+  var store = getFixedOverheadsStore();
+  if (!Array.isArray(store[ymKey])) {
+    store[ymKey] = DEFAULT_FIXED_OVERHEADS.map(function(item) {
+      return Object.assign({}, item);
+    });
+    saveFixedOverheadsStore(store);
+  }
+  return store[ymKey];
+}
+
+function escapeAttrVal(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderAdminFixedOverheads() {
+  var section = document.getElementById("adminFixedOverheadsSection");
+  if (!section) return;
+
+  // Strictly visible ONLY to Admin
+  if (!isFixedOverheadAdmin()) {
+    section.style.display = "none";
+    return;
+  }
+  section.style.display = "block";
+
+  var ymKey = getSelectedMonthlyReportKey();
+  var labelEl = document.getElementById("fixedOverheadsMonthLabel");
+  if (labelEl) labelEl.textContent = "Month: " + ymKey;
+
+  var rows = getFixedOverheadsForMonth(ymKey);
+  var tbody = document.getElementById("fixedOverheadsTbody");
+  if (!tbody) return;
+
+  var totalBudget = 0;
+  var totalPaid = 0;
+
+  tbody.innerHTML = rows.map(function(row, idx) {
+    var bAmt = Number(row.budget) || 0;
+    var pAmt = Number(row.paid) || 0;
+    totalBudget += bAmt;
+    totalPaid += pAmt;
+
+    var inpStyle = "width:100%; box-sizing:border-box; border:1px solid #DDD; border-radius:3px; padding:4px 6px; font-size:12px;";
+    return (
+      "<tr>" +
+        "<td style='padding:5px; border:1px solid #CCC; text-align:center; font-weight:600;'>" + (idx + 1) + "</td>" +
+        "<td style='padding:4px; border:1px solid #CCC;'><input type='text' style='" + inpStyle + "' value=\"" + escapeAttrVal(row.desc) + "\" onchange=\"updateFixedOverheadField(" + idx + ", 'desc', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC;'><input type='number' style='" + inpStyle + " text-align:right;' value='" + bAmt + "' onchange=\"updateFixedOverheadField(" + idx + ", 'budget', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC;'><input type='date' style='" + inpStyle + "' value=\"" + escapeAttrVal(row.date) + "\" onchange=\"updateFixedOverheadField(" + idx + ", 'date', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC; background:#FFFDE7;'><input type='number' style='" + inpStyle + " text-align:right; font-weight:700;' value='" + pAmt + "' onchange=\"updateFixedOverheadField(" + idx + ", 'paid', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC;'><input type='text' style='" + inpStyle + "' value=\"" + escapeAttrVal(row.mode) + "\" onchange=\"updateFixedOverheadField(" + idx + ", 'mode', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC;'><input type='text' style='" + inpStyle + "' value=\"" + escapeAttrVal(row.remarks) + "\" onchange=\"updateFixedOverheadField(" + idx + ", 'remarks', this.value)\"></td>" +
+        "<td style='padding:4px; border:1px solid #CCC; text-align:center;'><button type='button' onclick='deleteFixedOverheadRow(" + idx + ")' style='background:none; border:none; color:#B03A2E; font-weight:700; cursor:pointer; font-size:14px;'>&times;</button></td>" +
+      "</tr>"
+    );
+  }).join("");
+
+  document.getElementById("fixedOverheadsTotalBudget").textContent = "₹" + totalBudget.toLocaleString("en-IN", { minimumFractionDigits: 2 });
+  document.getElementById("fixedOverheadsTotalPaid").textContent = "₹" + totalPaid.toLocaleString("en-IN", { minimumFractionDigits: 2 });
+}
+
+function updateFixedOverheadField(idx, field, val) {
+  if (!isFixedOverheadAdmin()) return;
+  var ymKey = getSelectedMonthlyReportKey();
+  var store = getFixedOverheadsStore();
+  var rows = getFixedOverheadsForMonth(ymKey);
+  if (!rows[idx]) return;
+
+  rows[idx][field] = (field === "budget" || field === "paid") ? (Number(val) || 0) : val;
+  store[ymKey] = rows;
+  saveFixedOverheadsStore(store);
+  renderAdminFixedOverheads();
+}
+
+function addFixedOverheadRow() {
+  if (!isFixedOverheadAdmin()) return;
+  var ymKey = getSelectedMonthlyReportKey();
+  var store = getFixedOverheadsStore();
+  var rows = getFixedOverheadsForMonth(ymKey);
+  rows.push({ desc: "", budget: 0, date: "", paid: 0, mode: "UPI", remarks: "" });
+  store[ymKey] = rows;
+  saveFixedOverheadsStore(store);
+  renderAdminFixedOverheads();
+}
+
+function deleteFixedOverheadRow(idx) {
+  if (!isFixedOverheadAdmin()) return;
+  if (!confirm("Delete this fixed overhead row?")) return;
+  var ymKey = getSelectedMonthlyReportKey();
+  var store = getFixedOverheadsStore();
+  var rows = getFixedOverheadsForMonth(ymKey);
+  rows.splice(idx, 1);
+  store[ymKey] = rows;
+  saveFixedOverheadsStore(store);
+  renderAdminFixedOverheads();
+}
+
+// Auto-refresh when switching months, clicking Generate Monthly Summary, or loading page
+document.addEventListener("change", function(e) {
+  if (e.target && e.target.type === "month") renderAdminFixedOverheads();
+});
+document.addEventListener("click", function(e) {
+  if (e.target && e.target.innerText && e.target.innerText.indexOf("Monthly") !== -1) {
+    setTimeout(renderAdminFixedOverheads, 150);
+  }
+});
+setTimeout(renderAdminFixedOverheads, 600);
 </script>
 </body>
 </html>
