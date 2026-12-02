@@ -3582,6 +3582,40 @@ if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) 
   window._cashPoolHooked = true;
 }
 setTimeout(applyNewCashPoolLogic, 500);
+  // ============================================================
+// FORCE-UNLOCK "Prev/Adj" (PREVIOUS MONTH CASH) FOR ADMIN
+// ============================================================
+function unlockAdminPrevAdjInput() {
+  var input = document.getElementById("adminMonthCashCarryInput");
+  if (!input) return;
+
+  if (typeof isMonthCashAdmin === "function" && isMonthCashAdmin()) {
+    input.disabled = false;
+    input.readOnly = false;
+    input.removeAttribute("disabled");
+    input.removeAttribute("readonly");
+    input.style.pointerEvents = "auto";
+    input.style.userSelect = "text";
+    input.style.background = "#FFFDE7";
+
+    if (!input._unlockBound) {
+      input.addEventListener("click", function(e) { e.stopPropagation(); this.focus(); });
+      input.addEventListener("keydown", function(e) { e.stopPropagation(); });
+      input.addEventListener("input", function() {
+        var val = parseFloat(this.value) || 0;
+        if (typeof saveMonthCashCarry === "function" && typeof getActiveMonthKeyFromPOS === "function") {
+          saveMonthCashCarry(getActiveMonthKeyFromPOS(), val);
+        }
+        if (typeof applyNewCashPoolLogic === "function") {
+          applyNewCashPoolLogic();
+        }
+      });
+      input._unlockBound = true;
+    }
+  }
+}
+
+setInterval(unlockAdminPrevAdjInput, 800);
 </script>
 </body>
 </html>
