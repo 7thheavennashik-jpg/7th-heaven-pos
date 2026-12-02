@@ -3446,8 +3446,8 @@ function sendMonthlyBackupAndEmail() {
     alert("Monthly backup failed: " + err);
   });
 }
- // ============================================================
-// COUNTER CASH (CLEAN) + CURRENT MONTH CASH POOL + PREV MONTH BAR
+// ============================================================
+// COUNTER CASH (CLEAN) + MONTHLY CASH POOL MINI-TABLE
 // ============================================================
 var MONTH_CASH_CARRY_KEY = "7th_heaven_month_cash_carry_v1";
 
@@ -3487,27 +3487,7 @@ function saveMonthCashCarry(ymKey, amount) {
   }
 }
 
-function applyNewCashPoolLogic() {
-  // 1. Keep Counter Cash clean AND save clean closingCash for tomorrow's Opening Cash
-  var totalInflowEl = document.getElementById("reconcileTotalInflow");
-  var netCashEl = document.getElementById("reconcileNetCash");
-  var actualCashEl = document.getElementById("reconcileActualCash");
-  var cashRecInput = document.querySelector('#panel-daily input[id*="Received"], #panel-daily input[id*="received"]');
-
-  if (totalInflowEl && netCashEl && actualCashEl) {
-    var totalInflow = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
-    var todayCashRec = cashRecInput ? (parseFloat(cashRecInput.value) || 0) : 0;
-
-    var cleanCounterCash = totalInflow - todayCashRec;
-    netCashEl.textContent = totalInflow.toLocaleString("en-IN");
-    actualCashEl.textContent = cleanCounterCash.toLocaleString("en-IN");
-
-    if (typeof state !== "undefined" && state.daily && typeof activeDate !== "undefined" && state.daily[activeDate]) {
-      state.daily[activeDate].closingCash = cleanCounterCash;
-    }
-  }
-
-  // 2. Calculate CURRENT MONTH ONLY: (MTD Cash Received) - (MTD Daily Expenses)
+function getMonthlyCashPoolStats() {
   var ymKey = getActiveMonthKeyFromPOS();
   var parts = ymKey.split("-");
   var myKey = parts[1] + "-" + parts[0];
@@ -3529,21 +3509,48 @@ function applyNewCashPoolLogic() {
     });
   }
 
-  var currentMonthCashPool = mtdCashReceived - mtdDailyExpenses;
+  var store = getMonthCashCarryStore();
+  var prevMonthCash = Number(store[ymKey]) || 0;
+  var totalAvailableCash = prevMonthCash + mtdCashReceived - mtdDailyExpenses;
 
-  // 3. Display ONLY the current month amount in "Month Cash Received" (no input box inside)
+  return {
+    ymKey: ymKey,
+    prevMonthCash: prevMonthCash,
+    mtdCashReceived: mtdCashReceived,
+    mtdDailyExpenses: mtdDailyExpenses,
+    totalAvailableCash: totalAvailableCash
+  };
+}
+
+function applyNewCashPoolLogic() {
+  // 1. Keep Counter Cash clean AND save clean closingCash for tomorrow's Opening Cash
+  var totalInflowEl = document.getElementById("reconcileTotalInflow");
+  var netCashEl = document.getElementById("reconcileNetCash");
+  var actualCashEl = document.getElementById("reconcileActualCash");
+  var cashRecInput = document.querySelector('#panel-daily input[id*="Received"], #panel-daily input[id*="received"]');
+
+  if (totalInflowEl && netCashEl && actualCashEl) {
+    var totalInflow = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
+    var todayCashRec = cashRecInput ? (parseFloat(cashRecInput.value) || 0) : 0;
+
+    var cleanCounterCash = totalInflow - todayCashRec;
+    netCashEl.textContent = totalInflow.toLocaleString("en-IN");
+    actualCashEl.textContent = cleanCounterCash.toLocaleString("en-IN");
+
+    if (typeof state !== "undefined" && state.daily && typeof activeDate !== "undefined" && state.daily[activeDate]) {
+      state.daily[activeDate].closingCash = cleanCounterCash;
+    }
+  }
+
+  // 2. Hide the duplicate "Month Cash Received" row inside the top CASH DETAILS table
   var rows = document.querySelectorAll("#panel-daily tr");
   rows.forEach(function(tr) {
-    if (tr.textContent.indexOf("Month Cash Received") !== -1) {
-      var cells = tr.querySelectorAll("td");
-      if (cells.length >= 2) {
-        var valCell = cells[cells.length - 1];
-        valCell.textContent = "₹" + currentMonthCashPool.toLocaleString("en-IN");
-        valCell.style.fontWeight = "700";
-        valCell.style.color = currentMonthCashPool < 0 ? "#B03A2E" : "#4A1521";
-      }
+    if (tr.textContent.indexOf("Month Cash Received") !== -1 && !tr.closest("#monthlyCashPoolCard")) {
+      tr.style.display = "none";
     }
   });
+
+  renderMonthlyCashPoolTable();
 }
 
 function editAdminPrevMonthCash() {
@@ -3557,48 +3564,71 @@ function editAdminPrevMonthCash() {
 
   var num = parseFloat(entered.replace(/[^0-9.-]/g, ""));
   if (isNaN(num)) {
-    alert("Please enter a valid number (e.g., 23056).");
+    alert("Please enter a valid number (e.g., 19916).");
     return;
   }
 
   saveMonthCashCarry(ymKey, num);
-  renderAdminPrevCashButton();
+  renderMonthlyCashPoolTable();
 }
 
-function renderAdminPrevCashButton() {
+function renderMonthlyCashPoolTable() {
+  var oldBar = document.getElementById("adminPrevCashStandaloneBar");
+  if (oldBar) oldBar.remove();
+
+  var stats = getMonthlyCashPoolStats();
   var isAdmin = isMonthCashAdmin();
-  var bar = document.getElementById("adminPrevCashStandaloneBar");
+  var card = document.getElementById("monthlyCashPoolCard");
 
-  if (!isAdmin) {
-    if (bar) bar.style.display = "none";
-    return;
-  }
-
-  var ymKey = getActiveMonthKeyFromPOS();
-  var store = getMonthCashCarryStore();
-  var val = Number(store[ymKey]) || 0;
-  var formattedVal = "₹" + val.toLocaleString("en-IN");
-
-  if (!bar) {
+  if (!card) {
     var anchor = document.getElementById("reconcileActualCash");
     var cashTable = anchor ? anchor.closest("table") : null;
     if (!cashTable || !cashTable.parentNode) return;
 
-    bar = document.createElement("div");
-    bar.id = "adminPrevCashStandaloneBar";
-    bar.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:6px 10px; margin:6px 0; background:#FFFDE7; border:1px solid #C0CA33; border-radius:4px; font-size:12px; color:#4A1521;";
-    bar.innerHTML =
-      '<span>Prev Month Cash / Adj: <strong id="adminPrevAdjDisplay">' + formattedVal + '</strong></span>' +
-      '<button type="button" onclick="editAdminPrevMonthCash()" ' +
-      'style="padding:2px 10px; font-size:11px; cursor:pointer; background:#4A1521; color:#FFF; border:none; border-radius:3px; font-weight:600;">Edit</button>';
+    card = document.createElement("div");
+    card.id = "monthlyCashPoolCard";
+    card.style.cssText = "margin:8px 0; border:1px solid #C0CA33; border-radius:5px; overflow:hidden; background:#FFF; font-size:12px;";
+    card.innerHTML =
+      '<div style="background:#4A1521; color:#FFF; padding:5px 10px; font-weight:700; text-align:center; letter-spacing:0.3px;">MONTHLY CASH POOL</div>' +
+      '<table style="width:100%; border-collapse:collapse; font-size:12px;">' +
+        '<tr style="border-bottom:1px solid #eee; background:#FFFDE7;">' +
+          '<td style="padding:5px 8px; color:#4A1521;">Prev Month Cash</td>' +
+          '<td style="padding:5px 8px; text-align:right; font-weight:700; color:#4A1521;">' +
+            '<span id="poolPrevMonthVal">₹0</span>' +
+            '<button type="button" id="poolPrevEditBtn" onclick="editAdminPrevMonthCash()" ' +
+            'style="margin-left:6px; padding:1px 7px; font-size:11px; cursor:pointer; background:#4A1521; color:#FFF; border:none; border-radius:3px; font-weight:600;">Edit</button>' +
+          '</td>' +
+        '</tr>' +
+        '<tr style="border-bottom:1px solid #eee;">' +
+          '<td style="padding:5px 8px; color:#333;">+ Month Cash Received</td>' +
+          '<td id="poolMonthRecVal" style="padding:5px 8px; text-align:right; font-weight:600; color:#1B5E20;">₹0</td>' +
+        '</tr>' +
+        '<tr style="border-bottom:1px solid #eee; background:#FFF5F5;">' +
+          '<td style="padding:5px 8px; color:#B03A2E;">− Month General Expenses</td>' +
+          '<td id="poolMonthExpVal" style="padding:5px 8px; text-align:right; font-weight:600; color:#B03A2E;">₹0</td>' +
+        '</tr>' +
+        '<tr style="background:#E0F7FA;">' +
+          '<td style="padding:6px 8px; font-weight:700; color:#004D40;">Total Available Cash</td>' +
+          '<td id="poolTotalAvailVal" style="padding:6px 8px; text-align:right; font-weight:700; font-size:13px; color:#004D40;">₹0</td>' +
+        '</tr>' +
+      '</table>';
 
-    cashTable.parentNode.insertBefore(bar, cashTable.nextSibling);
-  } else {
-    bar.style.display = "flex";
-    var valEl = document.getElementById("adminPrevAdjDisplay");
-    if (valEl && valEl.textContent !== formattedVal) {
-      valEl.textContent = formattedVal;
-    }
+    cashTable.parentNode.insertBefore(card, cashTable.nextSibling);
+  }
+
+  var prevEl = document.getElementById("poolPrevMonthVal");
+  var editBtn = document.getElementById("poolPrevEditBtn");
+  var recEl = document.getElementById("poolMonthRecVal");
+  var expEl = document.getElementById("poolMonthExpVal");
+  var availEl = document.getElementById("poolTotalAvailVal");
+
+  if (prevEl) prevEl.textContent = "₹" + stats.prevMonthCash.toLocaleString("en-IN");
+  if (editBtn) editBtn.style.display = isAdmin ? "inline-block" : "none";
+  if (recEl) recEl.textContent = "₹" + stats.mtdCashReceived.toLocaleString("en-IN");
+  if (expEl) expEl.textContent = "₹" + stats.mtdDailyExpenses.toLocaleString("en-IN");
+  if (availEl) {
+    availEl.textContent = "₹" + stats.totalAvailableCash.toLocaleString("en-IN");
+    availEl.style.color = stats.totalAvailableCash < 0 ? "#B03A2E" : "#004D40";
   }
 }
 
@@ -3612,7 +3642,7 @@ if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) 
 }
 
 setTimeout(applyNewCashPoolLogic, 500);
-setInterval(renderAdminPrevCashButton, 1000);
+setInterval(renderMonthlyCashPoolTable, 1000);
 </script>
 </body>
 </html>
