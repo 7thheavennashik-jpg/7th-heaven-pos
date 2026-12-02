@@ -3606,10 +3606,15 @@ function editAdminPrevMonthCash() {
 }
 
 function renderAdminPrevCashButton() {
-  var wrap = document.getElementById("adminCarryWrap");
-  if (!wrap) return;
-  if (typeof isMonthCashAdmin === "function" && !isMonthCashAdmin()) {
-    wrap.style.display = "none";
+  // Hide the old blinking box inside the table cell
+  var oldWrap = document.getElementById("adminCarryWrap");
+  if (oldWrap) oldWrap.style.display = "none";
+
+  var isAdmin = (typeof isMonthCashAdmin === "function") && isMonthCashAdmin();
+  var bar = document.getElementById("adminPrevCashStandaloneBar");
+
+  if (!isAdmin) {
+    if (bar) bar.style.display = "none";
     return;
   }
 
@@ -3618,17 +3623,27 @@ function renderAdminPrevCashButton() {
   var val = Number(store[ymKey]) || 0;
   var formattedVal = "₹" + val.toLocaleString("en-IN");
 
-  wrap.style.display = "block";
+  // Create the standalone bar ONCE, outside the refreshing table cell
+  if (!bar) {
+    var anchor = document.getElementById("reconcileActualCash");
+    var cashTable = anchor ? anchor.closest("table") : null;
+    if (!cashTable || !cashTable.parentNode) return;
 
-  // Build the button ONLY ONCE so it never blinks or blocks clicks
-  var valEl = document.getElementById("adminPrevAdjDisplay");
-  if (!valEl) {
-    wrap.innerHTML =
-      'Prev/Adj: <strong id="adminPrevAdjDisplay">' + formattedVal + '</strong> ' +
-      '<button type="button" id="adminPrevEditBtn" onclick="editAdminPrevMonthCash()" ' +
-      'style="margin-left:4px; padding:1px 6px; font-size:11px; cursor:pointer; background:#FFFDE7; border:1px solid #C0CA33; border-radius:3px; color:#4A1521; font-weight:600;">Edit</button>';
-  } else if (valEl.textContent !== formattedVal) {
-    valEl.textContent = formattedVal;
+    bar = document.createElement("div");
+    bar.id = "adminPrevCashStandaloneBar";
+    bar.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:6px 10px; margin:6px 0; background:#FFFDE7; border:1px solid #C0CA33; border-radius:4px; font-size:12px; color:#4A1521;";
+    bar.innerHTML =
+      '<span>Prev Month Cash / Adj: <strong id="adminPrevAdjDisplay">' + formattedVal + '</strong></span>' +
+      '<button type="button" onclick="editAdminPrevMonthCash()" ' +
+      'style="padding:2px 10px; font-size:11px; cursor:pointer; background:#4A1521; color:#FFF; border:none; border-radius:3px; font-weight:600;">Edit</button>';
+
+    cashTable.parentNode.insertBefore(bar, cashTable.nextSibling);
+  } else {
+    bar.style.display = "flex";
+    var valEl = document.getElementById("adminPrevAdjDisplay");
+    if (valEl && valEl.textContent !== formattedVal) {
+      valEl.textContent = formattedVal;
+    }
   }
 }
 
