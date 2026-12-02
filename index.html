@@ -3582,40 +3582,49 @@ if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) 
   window._cashPoolHooked = true;
 }
 setTimeout(applyNewCashPoolLogic, 500);
-  // ============================================================
-// FORCE-UNLOCK "Prev/Adj" (PREVIOUS MONTH CASH) FOR ADMIN
+ // ============================================================
+// ADMIN POPUP BUTTON TO EDIT PREVIOUS MONTH CASH (Prev/Adj)
 // ============================================================
-function unlockAdminPrevAdjInput() {
-  var input = document.getElementById("adminMonthCashCarryInput");
-  if (!input) return;
+function editAdminPrevMonthCash() {
+  if (typeof isMonthCashAdmin === "function" && !isMonthCashAdmin()) return;
+  var ymKey = (typeof getActiveMonthKeyFromPOS === "function") ? getActiveMonthKeyFromPOS() : "2026-12";
+  var store = (typeof getMonthCashCarryStore === "function") ? getMonthCashCarryStore() : {};
+  var currentVal = Number(store[ymKey]) || 0;
 
-  if (typeof isMonthCashAdmin === "function" && isMonthCashAdmin()) {
-    input.disabled = false;
-    input.readOnly = false;
-    input.removeAttribute("disabled");
-    input.removeAttribute("readonly");
-    input.style.pointerEvents = "auto";
-    input.style.userSelect = "text";
-    input.style.background = "#FFFDE7";
+  var entered = prompt("Enter Previous Month Cash / Adjustment (₹) for " + ymKey + ":", currentVal);
+  if (entered === null) return; // User clicked Cancel
 
-    if (!input._unlockBound) {
-      input.addEventListener("click", function(e) { e.stopPropagation(); this.focus(); });
-      input.addEventListener("keydown", function(e) { e.stopPropagation(); });
-      input.addEventListener("input", function() {
-        var val = parseFloat(this.value) || 0;
-        if (typeof saveMonthCashCarry === "function" && typeof getActiveMonthKeyFromPOS === "function") {
-          saveMonthCashCarry(getActiveMonthKeyFromPOS(), val);
-        }
-        if (typeof applyNewCashPoolLogic === "function") {
-          applyNewCashPoolLogic();
-        }
-      });
-      input._unlockBound = true;
-    }
+  var num = parseFloat(entered.replace(/[^0-9.-]/g, ""));
+  if (isNaN(num)) {
+    alert("Please enter a valid number (e.g., 23056).");
+    return;
   }
+
+  if (typeof saveMonthCashCarry === "function") saveMonthCashCarry(ymKey, num);
+  if (typeof applyNewCashPoolLogic === "function") applyNewCashPoolLogic();
+  renderAdminPrevCashButton();
 }
 
-setInterval(unlockAdminPrevAdjInput, 800);
+function renderAdminPrevCashButton() {
+  var wrap = document.getElementById("adminCarryWrap");
+  if (!wrap) return;
+  if (typeof isMonthCashAdmin === "function" && !isMonthCashAdmin()) {
+    wrap.style.display = "none";
+    return;
+  }
+
+  var ymKey = (typeof getActiveMonthKeyFromPOS === "function") ? getActiveMonthKeyFromPOS() : "2026-12";
+  var store = (typeof getMonthCashCarryStore === "function") ? getMonthCashCarryStore() : {};
+  var val = Number(store[ymKey]) || 0;
+
+  wrap.style.display = "block";
+  wrap.innerHTML =
+    'Prev/Adj: <strong>₹' + val.toLocaleString("en-IN") + '</strong> ' +
+    '<button type="button" onclick="editAdminPrevMonthCash()" ' +
+    'style="margin-left:4px; padding:1px 6px; font-size:11px; cursor:pointer; background:#FFFDE7; border:1px solid #C0CA33; border-radius:3px; color:#4A1521; font-weight:600;">Edit</button>';
+}
+
+setInterval(renderAdminPrevCashButton, 800);
 </script>
 </body>
 </html>
