@@ -3446,6 +3446,142 @@ function sendMonthlyBackupAndEmail() {
     alert("Monthly backup failed: " + err);
   });
 }
+  // ============================================================
+// COUNTER CASH (NO EXPENSE DEDUCTION) + ADMIN-EDITABLE MONTH CASH POOL
+// ============================================================
+var MONTH_CASH_CARRY_KEY = "7th_heaven_month_cash_carry_v1";
+
+function isMonthCashAdmin() {
+  if (typeof isFixedOverheadAdmin === "function") return isFixedOverheadAdmin();
+  return document.body.innerText.indexOf("Admin (Full Master Access)") !== -1;
+}
+
+function getActiveMonthKeyFromPOS() {
+  var dateEl = document.querySelector("#panel-daily .active-date, #activeDateDisplay");
+  var txt = (dateEl && dateEl.textContent) ? dateEl.textContent.trim() : document.body.innerText;
+  var match = txt.match(/(\d{2})-(\d{2})-(\d{4})/);
+  if (match) return match[3] + "-" + match[2]; // "YYYY-MM"
+  var now = new Date();
+  return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+}
+
+function getMonthCashCarryStore() {
+  if (typeof state !== "undefined" && state.monthCashCarryByMonth) {
+    return state.monthCashCarryByMonth;
+  }
+  try {
+    return JSON.parse(localStorage.getItem(MONTH_CASH_CARRY_KEY) || "{}");
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveMonthCashCarry(ymKey, amount) {
+  var store = getMonthCashCarryStore();
+  store[ymKey] = Number(amount) || 0;
+  localStorage.setItem(MONTH_CASH_CARRY_KEY, JSON.stringify(store));
+  if (typeof state !== "undefined") {
+    state.monthCashCarryByMonth = store;
+    if (typeof saveState === "function") saveState();
+    if (typeof syncToCloud === "function") syncToCloud();
+  }
+}
+
+function applyNewCashPoolLogic() {
+  // 1. Keep Counter Cash clean: Opening Cash + Today Cash - Cash Received (NO Expense deduction)
+  var totalInflowEl = document.getElementById("reconcileTotalInflow");
+  var netCashEl = document.getElementById("reconcileNetCash");
+  var actualCashEl = document.getElementById("reconcileActualCash");
+  var cashRecInput = document.querySelector('#panel-daily input[id*="Received"], #panel-daily input[id*="received"]');
+
+  if (totalInflowEl && netCashEl && actualCashEl) {
+    var totalInflow = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
+    var todayCashRec = cashRecInput ? (parseFloat(cashRecInput.value) || 0) : 0;
+
+    // Net Cash & Counter Cash ignore daily Expenses now
+    var cleanCounterCash = totalInflow - todayCashRec;
+    netCashEl.textContent = totalInflow.toLocaleString("en-IN");
+    actualCashEl.textContent = cleanCounterCash.toLocaleString("en-IN");
+  }
+
+  // 2. Calculate Month Cash Received Pool:
+  //    (Admin Carry-Forward) + (MTD Daily Cash Received) - (MTD Daily General Expenses)
+  var ymKey = getActiveMonthKeyFromPOS(); // "YYYY-MM"
+  var parts = ymKey.split("-");
+  var myKey = parts[1] + "-" + parts[0];  // "MM-YYYY"
+
+  var mtdCashReceived = 0;
+  var mtdDailyExpenses = 0;
+
+  if (typeof state !== "undefined" && state.daily) {
+    Object.keys(state.daily).forEach(function(dateKey) {
+      var dp = dateKey.split("-");
+      if (dp.length !== 3 || (dp[1] + "-" + dp[2]) !== myKey) return;
+      var d = state.daily[dateKey] || {};
+      mtdCashReceived += Number(d.cashReceived) || 0;
+      if (Array.isArray(d.expenses)) {
+        mtdDailyExpenses += d.expenses.reduce(function(s, e) { return s + (Number(e.amount) || 0); }, 0);
+      } else {
+        mtdDailyExpenses += Number(d.totalExpenses) || 0;
+      }
+    });
+  }
+
+  var carryStore = getMonthCashCarryStore();
+  var carryAmt = Number(carryStore[ymKey]) || 0;
+  var finalMonthCashPool = carryAmt + mtdCashReceived - mtdDailyExpenses;
+
+  // 3. Locate the "Month Cash Received" row and update value + inject Admin-only Carry-Fwd box
+  var rows = document.querySelectorAll("#panel-daily tr");
+  rows.forEach(function(tr) {
+    if (tr.textContent.indexOf("Month Cash Received") !== -1) {
+      var cells = tr.querySelectorAll("td");
+      if (cells.length >= 2) {
+        var valCell = cells[cells.length - 1];
+        var valSpan = valCell.querySelector("#monthCashPoolValue");
+        if (!valSpan) {
+          valCell.innerHTML =
+            '<span id="monthCashPoolValue" style="font-weight:700;"></span>' +
+            '<div id="adminCarryWrap" style="margin-top:4px; display:none; font-size:11px; color:#555;">' +
+              'Prev/Adj: ₹<input type="number" id="adminMonthCashCarryInput" ' +
+              'style="width:72px; padding:2px 4px; font-size:11px; text-align:right; border:1px solid #C0CA33; border-radius:3px;">' +
+            '</div>';
+          valSpan = valCell.querySelector("#monthCashPoolValue");
+          var carryInput = valCell.querySelector("#adminMonthCashCarryInput");
+          carryInput.addEventListener("change", function() {
+            saveMonthCashCarry(getActiveMonthKeyFromPOS(), this.value);
+            applyNewCashPoolLogic();
+          });
+        }
+
+        valSpan.textContent = "₹" + finalMonthCashPool.toLocaleString("en-IN");
+        valSpan.style.color = finalMonthCashPool < 0 ? "#B03A2E" : "#4A1521";
+
+        var carryWrap = valCell.querySelector("#adminCarryWrap");
+        var carryInput = valCell.querySelector("#adminMonthCashCarryInput");
+        if (carryWrap && carryInput) {
+          if (isMonthCashAdmin()) {
+            carryWrap.style.display = "block";
+            if (document.activeElement !== carryInput) carryInput.value = carryAmt;
+          } else {
+            carryWrap.style.display = "none";
+          }
+        }
+      }
+    }
+  });
+}
+
+// Hook into your existing recalculateAllCashDetails() so it runs automatically on every change
+if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) {
+  var origRecalcCash = recalculateAllCashDetails;
+  recalculateAllCashDetails = function() {
+    origRecalcCash.apply(this, arguments);
+    applyNewCashPoolLogic();
+  };
+  window._cashPoolHooked = true;
+}
+setTimeout(applyNewCashPoolLogic, 500);
 </script>
 </body>
 </html>
