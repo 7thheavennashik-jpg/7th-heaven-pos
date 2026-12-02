@@ -3446,8 +3446,8 @@ function sendMonthlyBackupAndEmail() {
     alert("Monthly backup failed: " + err);
   });
 }
-  // ============================================================
-// COUNTER CASH (NO EXPENSE DEDUCTION) + ADMIN-EDITABLE MONTH CASH POOL
+ // ============================================================
+// COUNTER CASH (CLEAN) + CURRENT MONTH CASH POOL + PREV MONTH BAR
 // ============================================================
 var MONTH_CASH_CARRY_KEY = "7th_heaven_month_cash_carry_v1";
 
@@ -3488,7 +3488,7 @@ function saveMonthCashCarry(ymKey, amount) {
 }
 
 function applyNewCashPoolLogic() {
-  // 1. Keep Counter Cash clean: Opening Cash + Today Cash - Cash Received (NO Expense deduction)
+  // 1. Keep Counter Cash clean AND save clean closingCash for tomorrow's Opening Cash
   var totalInflowEl = document.getElementById("reconcileTotalInflow");
   var netCashEl = document.getElementById("reconcileNetCash");
   var actualCashEl = document.getElementById("reconcileActualCash");
@@ -3498,17 +3498,19 @@ function applyNewCashPoolLogic() {
     var totalInflow = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
     var todayCashRec = cashRecInput ? (parseFloat(cashRecInput.value) || 0) : 0;
 
-    // Net Cash & Counter Cash ignore daily Expenses now
     var cleanCounterCash = totalInflow - todayCashRec;
     netCashEl.textContent = totalInflow.toLocaleString("en-IN");
     actualCashEl.textContent = cleanCounterCash.toLocaleString("en-IN");
+
+    if (typeof state !== "undefined" && state.daily && typeof activeDate !== "undefined" && state.daily[activeDate]) {
+      state.daily[activeDate].closingCash = cleanCounterCash;
+    }
   }
 
-  // 2. Calculate Month Cash Received Pool:
-  //    (Admin Carry-Forward) + (MTD Daily Cash Received) - (MTD Daily General Expenses)
-  var ymKey = getActiveMonthKeyFromPOS(); // "YYYY-MM"
+  // 2. Calculate CURRENT MONTH ONLY: (MTD Cash Received) - (MTD Daily Expenses)
+  var ymKey = getActiveMonthKeyFromPOS();
   var parts = ymKey.split("-");
-  var myKey = parts[1] + "-" + parts[0];  // "MM-YYYY"
+  var myKey = parts[1] + "-" + parts[0];
 
   var mtdCashReceived = 0;
   var mtdDailyExpenses = 0;
@@ -3527,72 +3529,31 @@ function applyNewCashPoolLogic() {
     });
   }
 
-  var carryStore = getMonthCashCarryStore();
-  var carryAmt = Number(carryStore[ymKey]) || 0;
-  var finalMonthCashPool = carryAmt + mtdCashReceived - mtdDailyExpenses;
+  var currentMonthCashPool = mtdCashReceived - mtdDailyExpenses;
 
-  // 3. Locate the "Month Cash Received" row and update value + inject Admin-only Carry-Fwd box
+  // 3. Display ONLY the current month amount in "Month Cash Received" (no input box inside)
   var rows = document.querySelectorAll("#panel-daily tr");
   rows.forEach(function(tr) {
     if (tr.textContent.indexOf("Month Cash Received") !== -1) {
       var cells = tr.querySelectorAll("td");
       if (cells.length >= 2) {
         var valCell = cells[cells.length - 1];
-        var valSpan = valCell.querySelector("#monthCashPoolValue");
-        if (!valSpan) {
-          valCell.innerHTML =
-            '<span id="monthCashPoolValue" style="font-weight:700;"></span>' +
-            '<div id="adminCarryWrap" style="margin-top:4px; display:none; font-size:11px; color:#555;">' +
-              'Prev/Adj: ₹<input type="number" id="adminMonthCashCarryInput" ' +
-              'style="width:72px; padding:2px 4px; font-size:11px; text-align:right; border:1px solid #C0CA33; border-radius:3px;">' +
-            '</div>';
-          valSpan = valCell.querySelector("#monthCashPoolValue");
-          var carryInput = valCell.querySelector("#adminMonthCashCarryInput");
-          carryInput.addEventListener("change", function() {
-            saveMonthCashCarry(getActiveMonthKeyFromPOS(), this.value);
-            applyNewCashPoolLogic();
-          });
-        }
-
-        valSpan.textContent = "₹" + finalMonthCashPool.toLocaleString("en-IN");
-        valSpan.style.color = finalMonthCashPool < 0 ? "#B03A2E" : "#4A1521";
-
-        var carryWrap = valCell.querySelector("#adminCarryWrap");
-        var carryInput = valCell.querySelector("#adminMonthCashCarryInput");
-        if (carryWrap && carryInput) {
-          if (isMonthCashAdmin()) {
-            carryWrap.style.display = "block";
-            if (document.activeElement !== carryInput) carryInput.value = carryAmt;
-          } else {
-            carryWrap.style.display = "none";
-          }
-        }
+        valCell.textContent = "₹" + currentMonthCashPool.toLocaleString("en-IN");
+        valCell.style.fontWeight = "700";
+        valCell.style.color = currentMonthCashPool < 0 ? "#B03A2E" : "#4A1521";
       }
     }
   });
 }
 
-// Hook into your existing recalculateAllCashDetails() so it runs automatically on every change
-if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) {
-  var origRecalcCash = recalculateAllCashDetails;
-  recalculateAllCashDetails = function() {
-    origRecalcCash.apply(this, arguments);
-    applyNewCashPoolLogic();
-  };
-  window._cashPoolHooked = true;
-}
-setTimeout(applyNewCashPoolLogic, 500);
- // ============================================================
-// ADMIN POPUP BUTTON TO EDIT PREVIOUS MONTH CASH (Prev/Adj)
-// ============================================================
 function editAdminPrevMonthCash() {
-  if (typeof isMonthCashAdmin === "function" && !isMonthCashAdmin()) return;
-  var ymKey = (typeof getActiveMonthKeyFromPOS === "function") ? getActiveMonthKeyFromPOS() : "2026-12";
-  var store = (typeof getMonthCashCarryStore === "function") ? getMonthCashCarryStore() : {};
+  if (!isMonthCashAdmin()) return;
+  var ymKey = getActiveMonthKeyFromPOS();
+  var store = getMonthCashCarryStore();
   var currentVal = Number(store[ymKey]) || 0;
 
-  var entered = prompt("Enter Previous Month Cash / Adjustment (₹) for " + ymKey + ":", currentVal);
-  if (entered === null) return; // User clicked Cancel
+  var entered = prompt("Enter Previous Month Cash (₹) for " + ymKey + ":", currentVal);
+  if (entered === null) return;
 
   var num = parseFloat(entered.replace(/[^0-9.-]/g, ""));
   if (isNaN(num)) {
@@ -3600,17 +3561,12 @@ function editAdminPrevMonthCash() {
     return;
   }
 
-  if (typeof saveMonthCashCarry === "function") saveMonthCashCarry(ymKey, num);
-  if (typeof applyNewCashPoolLogic === "function") applyNewCashPoolLogic();
+  saveMonthCashCarry(ymKey, num);
   renderAdminPrevCashButton();
 }
 
 function renderAdminPrevCashButton() {
-  // Hide the old blinking box inside the table cell
-  var oldWrap = document.getElementById("adminCarryWrap");
-  if (oldWrap) oldWrap.style.display = "none";
-
-  var isAdmin = (typeof isMonthCashAdmin === "function") && isMonthCashAdmin();
+  var isAdmin = isMonthCashAdmin();
   var bar = document.getElementById("adminPrevCashStandaloneBar");
 
   if (!isAdmin) {
@@ -3618,12 +3574,11 @@ function renderAdminPrevCashButton() {
     return;
   }
 
-  var ymKey = (typeof getActiveMonthKeyFromPOS === "function") ? getActiveMonthKeyFromPOS() : "2026-12";
-  var store = (typeof getMonthCashCarryStore === "function") ? getMonthCashCarryStore() : {};
+  var ymKey = getActiveMonthKeyFromPOS();
+  var store = getMonthCashCarryStore();
   var val = Number(store[ymKey]) || 0;
   var formattedVal = "₹" + val.toLocaleString("en-IN");
 
-  // Create the standalone bar ONCE, outside the refreshing table cell
   if (!bar) {
     var anchor = document.getElementById("reconcileActualCash");
     var cashTable = anchor ? anchor.closest("table") : null;
@@ -3647,6 +3602,16 @@ function renderAdminPrevCashButton() {
   }
 }
 
+if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) {
+  var origRecalcCash = recalculateAllCashDetails;
+  recalculateAllCashDetails = function() {
+    origRecalcCash.apply(this, arguments);
+    applyNewCashPoolLogic();
+  };
+  window._cashPoolHooked = true;
+}
+
+setTimeout(applyNewCashPoolLogic, 500);
 setInterval(renderAdminPrevCashButton, 1000);
 </script>
 </body>
