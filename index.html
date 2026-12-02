@@ -3616,15 +3616,23 @@ function renderAdminPrevCashButton() {
   var ymKey = (typeof getActiveMonthKeyFromPOS === "function") ? getActiveMonthKeyFromPOS() : "2026-12";
   var store = (typeof getMonthCashCarryStore === "function") ? getMonthCashCarryStore() : {};
   var val = Number(store[ymKey]) || 0;
+  var formattedVal = "₹" + val.toLocaleString("en-IN");
 
   wrap.style.display = "block";
-  wrap.innerHTML =
-    'Prev/Adj: <strong>₹' + val.toLocaleString("en-IN") + '</strong> ' +
-    '<button type="button" onclick="editAdminPrevMonthCash()" ' +
-    'style="margin-left:4px; padding:1px 6px; font-size:11px; cursor:pointer; background:#FFFDE7; border:1px solid #C0CA33; border-radius:3px; color:#4A1521; font-weight:600;">Edit</button>';
+
+  // Build the button ONLY ONCE so it never blinks or blocks clicks
+  var valEl = document.getElementById("adminPrevAdjDisplay");
+  if (!valEl) {
+    wrap.innerHTML =
+      'Prev/Adj: <strong id="adminPrevAdjDisplay">' + formattedVal + '</strong> ' +
+      '<button type="button" id="adminPrevEditBtn" onclick="editAdminPrevMonthCash()" ' +
+      'style="margin-left:4px; padding:1px 6px; font-size:11px; cursor:pointer; background:#FFFDE7; border:1px solid #C0CA33; border-radius:3px; color:#4A1521; font-weight:600;">Edit</button>';
+  } else if (valEl.textContent !== formattedVal) {
+    valEl.textContent = formattedVal;
+  }
 }
 
-setInterval(renderAdminPrevCashButton, 800);
+setInterval(renderAdminPrevCashButton, 1000);
 </script>
 </body>
 </html>
