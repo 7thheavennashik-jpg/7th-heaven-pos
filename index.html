@@ -3703,6 +3703,91 @@ document.addEventListener("input", function() {
   setTimeout(syncDenominationVsTotal, 50);
 });
 setInterval(syncDenominationVsTotal, 1000);
+  // ============================================================
+// MANUAL "EXPORT ACTIVE DAY (.xlsx)" — NEW 3-TAB POS FORMAT
+// ============================================================
+function exportNewActiveDayXlsx() {
+  if (typeof XLSX === "undefined" || typeof state === "undefined") {
+    alert("Excel library or POS data not ready yet.");
+    return;
+  }
+  var dateKey = (typeof activeDate !== "undefined" && activeDate) ? activeDate : "";
+  if (!dateKey) {
+    var m = document.body.innerText.match(/(\d{2}-\d{2}-\d{4})/);
+    dateKey = m ? m[1] : "Today";
+  }
+  var day = (state.daily && state.daily[dateKey]) ? state.daily[dateKey] : {};
+  var salesList = Array.isArray(day.sales) ? day.sales : [];
+  var expList = Array.isArray(day.expenses) ? day.expenses : [];
+
+  var sumCash = 0, sumUpi = 0, sumSwiggy = 0, sumZomato = 0, sumOther = 0;
+  var salesAoa = [["Sl No", "CASH", "UPI", "SWIGGY", "ZOMATO", "OTHER", "Line Total"]];
+  salesList.forEach(function(r, idx) {
+    var c = Number(r.cash) || 0, u = Number(r.upi) || 0, sw = Number(r.swiggy) || 0, z = Number(r.zomato) || 0, o = Number(r.other) || 0;
+    var lt = c + u + sw + z + o;
+    sumCash += c; sumUpi += u; sumSwiggy += sw; sumZomato += z; sumOther += o;
+    if (lt > 0) salesAoa.push([idx + 1, c, u, sw, z, o, lt]);
+  });
+  var totalSales = sumCash + sumUpi + sumSwiggy + sumZomato + sumOther;
+  salesAoa.push(["TOTAL", sumCash, sumUpi, sumSwiggy, sumZomato, sumOther, totalSales]);
+
+  var expAoa = [["Sl No", "Category / Description", "Amount (INR)"]];
+  var totalExp = 0;
+  expList.forEach(function(e, idx) {
+    var amt = Number(e.amount) || 0;
+    totalExp += amt;
+    if (amt > 0 || (e.category || e.name)) expAoa.push([idx + 1, e.category || e.name || "Expense", amt]);
+  });
+  expAoa.push(["", "TOTAL EXPENSES", totalExp]);
+
+  var openingCash = Number(day.openingCash) || 0;
+  var totalInflow = openingCash + sumCash;
+  var cashReceived = Number(day.cashReceived) || 0;
+  var counterCash = totalInflow - cashReceived;
+  var spoilage = Number(day.spoilageCost || day.wasteCost || 0) || 0;
+  var netSales = totalSales - totalExp - spoilage;
+  var pool = (typeof getMonthlyCashPoolStats === "function")
+    ? getMonthlyCashPoolStats()
+    : { ymKey: "", prevMonthCash: 0, mtdCashReceived: 0, mtdDailyExpenses: 0, totalAvailableCash: 0 };
+
+  var summaryAoa = [
+    ["7TH HEAVEN NASHIK - DAILY REPORT", dateKey],
+    [],
+    ["Metric", "Amount (INR)"],
+    ["Total Sales", totalSales],
+    ["Total Daily Expenses", totalExp],
+    ["Spoilage Cost (40%)", spoilage],
+    ["Net Sales", netSales],
+    [],
+    ["CASH DETAILS", "Amount (INR)"],
+    ["Opening Cash", openingCash],
+    ["Today Cash", sumCash],
+    ["Total (Opening + Today Cash)", totalInflow],
+    ["Cash Received (Handover)", cashReceived],
+    ["Closing Counter Cash", counterCash],
+    [],
+    ["MONTHLY CASH POOL (" + pool.ymKey + ")", "Amount (INR)"],
+    ["Prev Month Cash", pool.prevMonthCash],
+    ["Add: Month Cash Received", pool.mtdCashReceived],
+    ["Less: Month General Expenses", pool.mtdDailyExpenses],
+    ["Total Available Cash", pool.totalAvailableCash]
+  ];
+
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryAoa), "Daily Summary & Pool");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(salesAoa), "Sales Channel History");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(expAoa), "Daily Expenses");
+  XLSX.writeFile(wb, "7th_Heaven_Daily_Report_" + dateKey + ".xlsx");
+}
+
+document.addEventListener("click", function(e) {
+  var btn = e.target && e.target.closest ? e.target.closest("button") : null;
+  if (btn && btn.textContent && btn.textContent.indexOf("Export Active Day") !== -1) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    exportNewActiveDayXlsx();
+  }
+}, true);
 </script>
 </body>
 </html>
