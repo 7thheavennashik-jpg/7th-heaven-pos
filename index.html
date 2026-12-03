@@ -3792,20 +3792,26 @@ document.addEventListener("click", function(e) {
 // FIX OPENING CASH CARRYOVER (IGNORE YESTERDAY'S EXPENSES)
 // ============================================================
 function fixOpeningCashCarryover() {
-  if (typeof state === "undefined" || !state.daily || typeof activeDate === "undefined" || !activeDate) return;
+  if (typeof state === "undefined" || !state.daily) return;
 
-  var dp = activeDate.split("-");
-  if (dp.length !== 3) return;
-  var curDate = new Date(Number(dp[2]), Number(dp[1]) - 1, Number(dp[0]));
+  // 1. Find the active date from the page
+  var dateEl = document.querySelector("#panel-daily .active-date, #activeDateDisplay");
+  var txt = (dateEl && dateEl.textContent) ? dateEl.textContent.trim() : document.body.innerText;
+  var m = txt.match(/(\d{2})-(\d{2})-(\d{4})/);
+  if (!m) return;
+  var activeKey = m[1] + "-" + m[2] + "-" + m[3];
+
+  // 2. Find yesterday's date key
+  var curDate = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
   curDate.setDate(curDate.getDate() - 1);
   var prevKey = String(curDate.getDate()).padStart(2, "0") + "-" +
                 String(curDate.getMonth() + 1).padStart(2, "0") + "-" +
                 curDate.getFullYear();
 
   var prev = state.daily[prevKey];
-  var curr = state.daily[activeDate];
-  if (!prev || !curr) return;
+  if (!prev) return;
 
+  // 3. Calculate yesterday's clean closing vs old buggy (expense-deducted) closing
   var prevSales = Array.isArray(prev.sales) ? prev.sales : [];
   var prevCashSales = prevSales.reduce(function(s, r) { return s + (Number(r.cash) || 0); }, 0);
   var prevExpList = Array.isArray(prev.expenses) ? prev.expenses : [];
@@ -3813,17 +3819,29 @@ function fixOpeningCashCarryover() {
     ? prevExpList.reduce(function(s, e) { return s + (Number(e.amount) || 0); }, 0)
     : (Number(prev.totalExpenses) || 0);
 
+  if (prevExp <= 0) return;
+
   var prevCleanClosing = (Number(prev.openingCash) || 0) + prevCashSales - (Number(prev.cashReceived) || 0);
   var oldBuggyClosing = prevCleanClosing - prevExp;
 
-  // If today's opening cash matches the old buggy (expense-deducted) carryover, fix it
-  if (prevExp > 0 && Number(curr.openingCash) === oldBuggyClosing) {
-    curr.openingCash = prevCleanClosing;
+  // 4. Find the actual OPENING CASH input box in the table
+  var openInput = null;
+  document.querySelectorAll("#panel-daily tr").forEach(function(tr) {
+    if (tr.textContent.indexOf("OPENING CASH") !== -1) {
+      var inp = tr.querySelector("input");
+      if (inp) openInput = inp;
+    }
+  });
+  if (!openInput) return;
+
+  // 5. If the box shows the old buggy carryover, correct it and trigger save
+  if (Math.round(Number(openInput.value)) === Math.round(oldBuggyClosing)) {
+    openInput.value = prevCleanClosing;
+    if (state.daily[activeKey]) state.daily[activeKey].openingCash = prevCleanClosing;
     prev.closingCash = prevCleanClosing;
 
-    var openInput = document.querySelector('#panel-daily input[id*="opening"], #panel-daily input[id*="Opening"]');
-    if (openInput) openInput.value = prevCleanClosing;
-
+    openInput.dispatchEvent(new Event("input", { bubbles: true }));
+    openInput.dispatchEvent(new Event("change", { bubbles: true }));
     if (typeof recalculateAllCashDetails === "function") recalculateAllCashDetails();
     if (typeof saveState === "function") saveState();
     if (typeof syncToCloud === "function") syncToCloud();
