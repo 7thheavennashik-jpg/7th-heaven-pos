@@ -2831,7 +2831,7 @@ function getOpeningCashForDate(dateStr) {
       var prevCashSales = getDayCashSalesFromState(prevDay);
       var prevExp = getDayExpensesFromState(prevDay);
       var prevReceived = getSavedCashReceivedForDate(prevDate);
-      return prevOp + prevCashSales - prevExp - prevReceived;
+     return prevOp + prevCashSales - prevReceived;
     }
   }
   return 0;
