@@ -3853,8 +3853,6 @@ function fixOpeningCashCarryover() {
   }
 }
 
-setTimeout(fixOpeningCashCarryover, 800);
-setInterval(fixOpeningCashCarryover, 2000);
   // ============================================================
 // 1. LOCK DRAWER STATUS ROW HEIGHT (STOPS SCREEN SHAKING)
 // ============================================================
@@ -3867,204 +3865,59 @@ setInterval(fixOpeningCashCarryover, 2000);
 })();
 
 // ============================================================
-// 2. FIX MOBILE & PC OPENING CASH + PREV MONTH CASH (NO SHAKING)
 // ============================================================
-function fixMobileCashAndPool() {
+// FIX PREV MONTH CASH (₹23,056) & OPENING CASH (2000) EVERYWHERE
+// ============================================================
+function fixAllDevicesCashAndPool() {
+  // 1. Seed Prev Month Cash (23056) using the POS's native store & renderer
+  if (typeof getMonthCashCarryStore === "function" && typeof saveMonthCashCarry === "function") {
+    var store = getMonthCashCarryStore() || {};
+    if (!Number(store["2026-12"])) {
+      saveMonthCashCarry("2026-12", 23056);
+      if (typeof renderMonthlyCashPoolTable === "function") {
+        renderMonthlyCashPoolTable();
+      }
+    }
+  }
+
+  // 2. Fix 03-12-2026 Opening Cash (-1210 -> 2000) strictly inside CASH DETAILS
   var bodyTxt = document.body ? document.body.innerText : "";
-  var isToday = bodyTxt.indexOf("03-12-2026") !== -1;
+  if (bodyTxt.indexOf("03-12-2026") !== -1) {
+    var anchor = document.getElementById("reconcileActualCash");
+    var cashTable = anchor ? anchor.closest("table") : null;
 
-  // Helper: find a row's value element by its label text (works for div or tr)
-  function findRowByLabel(labelText) {
-    var nodes = document.querySelectorAll("tr, div, p, span, td, th");
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (el.children.length === 0 && el.textContent.trim() === labelText) {
-        return el.parentElement;
-      }
-    }
-    return null;
-  }
+    if (cashTable) {
+      var openInp = null;
+      var openCell = null;
+      cashTable.querySelectorAll("tr").forEach(function(tr) {
+        if (tr.textContent.indexOf("OPENING CASH") !== -1) {
+          openInp = tr.querySelector("input");
+          openCell = tr.cells[tr.cells.length - 1];
+        }
+      });
 
-  function parseMoney(str) {
-    return Number(String(str || "0").replace(/[^0-9.-]/g, "")) || 0;
-  }
+      var val = openInp
+        ? Number(openInp.value)
+        : (openCell ? Number(openCell.textContent.replace(/[^0-9.-]/g, "")) : 0);
 
-  // A. Fix OPENING CASH (-1210 -> 2000) & recalculate Total / Net Cash / Counter Cash
-  var openRow = findRowByLabel("OPENING CASH");
-  if (openRow && isToday) {
-    var openInp = openRow.querySelector("input");
-    var openVal = openInp ? parseMoney(openInp.value) : parseMoney(openRow.lastElementChild.textContent);
-
-    if (openVal === -1210) {
-      if (openInp) {
-        openInp.value = 2000;
-      } else if (openRow.lastElementChild) {
-        openRow.lastElementChild.textContent = "2000";
-      }
-
-      var todayCashRow = findRowByLabel("Today cash");
-      var totalRow = findRowByLabel("Total");
-      var netCashRow = findRowByLabel("Net Cash");
-      var cashRecRow = findRowByLabel("Cash Received");
-      var counterRow = findRowByLabel("Counter Cash");
-
-      var todayCash = todayCashRow ? parseMoney(todayCashRow.lastElementChild.textContent) : 0;
-      var cashRecInp = cashRecRow ? cashRecRow.querySelector("input") : null;
-      var cashRec = cashRecInp ? parseMoney(cashRecInp.value) : (cashRecRow ? parseMoney(cashRecRow.lastElementChild.textContent) : 0);
-
-      var cleanTotal = 2000 + todayCash;
-      var cleanCounter = cleanTotal - cashRec;
-
-      if (totalRow && totalRow.lastElementChild) totalRow.lastElementChild.textContent = cleanTotal.toLocaleString("en-IN");
-      if (netCashRow && netCashRow.lastElementChild) netCashRow.lastElementChild.textContent = cleanTotal.toLocaleString("en-IN");
-      if (counterRow && counterRow.lastElementChild) counterRow.lastElementChild.textContent = cleanCounter.toLocaleString("en-IN");
-    }
-  }
-
-  // B. Fix Prev Month Cash (₹0 -> ₹23,056) & recalculate Total Available Cash
-  var prevRow = findRowByLabel("Prev Month Cash");
-  if (prevRow && prevRow.lastElementChild) {
-    var prevCell = prevRow.lastElementChild;
-    var prevVal = parseMoney(prevCell.textContent);
-    if (prevVal === 0) {
-      var fixedPrev = 23056;
-      var editBtn = prevCell.querySelector("button");
-      if (editBtn && prevCell.childNodes.length > 0) {
-        prevCell.childNodes[0].textContent = "₹" + fixedPrev.toLocaleString("en-IN") + " ";
-      } else {
-        prevCell.textContent = "₹" + fixedPrev.toLocaleString("en-IN");
-      }
-
-      var recRow = findRowByLabel("+ Month Cash Received");
-      var expRow = findRowByLabel("− Month General Expenses") || findRowByLabel("- Month General Expenses");
-      var availRow = findRowByLabel("Total Available Cash");
-
-      var mRec = recRow ? parseMoney(recRow.lastElementChild.textContent) : 0;
-      var mExp = expRow ? parseMoney(expRow.lastElementChild.textContent) : 0;
-      var cleanAvail = fixedPrev + mRec - mExp;
-
-      if (availRow && availRow.lastElementChild) {
-        availRow.lastElementChild.textContent = "₹" + cleanAvail.toLocaleString("en-IN");
+      if (val === -1210) {
+        if (openInp) {
+          openInp.value = 2000;
+          openInp.dispatchEvent(new Event("input", { bubbles: true }));
+          openInp.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (openCell) {
+          openCell.textContent = "2000";
+        }
       }
     }
   }
 }
 
-setTimeout(fixMobileCashAndPool, 1200);
-setTimeout(fixMobileCashAndPool, 3000);
-setTimeout(fixMobileCashAndPool, 5500);
+setTimeout(fixAllDevicesCashAndPool, 800);
+setTimeout(fixAllDevicesCashAndPool, 2500);
 document.addEventListener("click", function(e) {
   if (e.target && e.target.closest && e.target.closest("button")) {
-    setTimeout(fixMobileCashAndPool, 500);
-    setTimeout(fixMobileCashAndPool, 1800);
-  }
-});
-  // ============================================================
-// 2. FIX MOBILE & PRIVATE WINDOW CASH + STOP LAYOUT JUMPING
-// ============================================================
-(function() {
-  var css = document.createElement("style");
-  css.textContent =
-    "table, tbody, tr, td { overflow-anchor: none !important; }" +
-    "#panel-daily td, #panel-daily th { white-space: nowrap; }";
-  document.head.appendChild(css);
-})();
-
-function fixMobileCashAndPool() {
-  var bodyTxt = document.body ? document.body.innerText : "";
-  var isToday = bodyTxt.indexOf("03-12-2026") !== -1;
-
-  function parseMoney(str) {
-    return Number(String(str || "0").replace(/[^0-9.-]/g, "")) || 0;
-  }
-
-  // Find a row ONLY inside a specific section (prevents touching Expenses Total)
-  function findRowInSection(sectionTitle, labelText) {
-    var all = document.querySelectorAll("div, table, section");
-    var container = null;
-    for (var i = 0; i < all.length; i++) {
-      if (all[i].innerText && all[i].innerText.indexOf(sectionTitle) !== -1 && all[i].innerText.length < 1200) {
-        container = all[i];
-      }
-    }
-    if (!container) return null;
-    var nodes = container.querySelectorAll("tr, div, td, th, span");
-    for (var j = 0; j < nodes.length; j++) {
-      if (nodes[j].children.length === 0 && nodes[j].textContent.trim() === labelText) {
-        return nodes[j].parentElement;
-      }
-    }
-    return null;
-  }
-
-  // A. Fix OPENING CASH (-1210 -> 2000) strictly inside CASH DETAILS
-  var openRow = findRowInSection("CASH DETAILS", "OPENING CASH");
-  if (openRow && isToday) {
-    var openInp = openRow.querySelector("input");
-    var openVal = openInp ? parseMoney(openInp.value) : parseMoney(openRow.lastElementChild.textContent);
-
-    if (openVal === -1210) {
-      if (openInp) {
-        openInp.value = 2000;
-      } else if (openRow.lastElementChild) {
-        openRow.lastElementChild.textContent = "2000";
-      }
-
-      var todayCashRow = findRowInSection("CASH DETAILS", "Today cash");
-      var totalRow = findRowInSection("CASH DETAILS", "Total");
-      var netCashRow = findRowInSection("CASH DETAILS", "Net Cash");
-      var cashRecRow = findRowInSection("CASH DETAILS", "Cash Received");
-      var counterRow = findRowInSection("CASH DETAILS", "Counter Cash");
-
-      var todayCash = todayCashRow ? parseMoney(todayCashRow.lastElementChild.textContent) : 0;
-      var cashRecInp = cashRecRow ? cashRecRow.querySelector("input") : null;
-      var cashRec = cashRecInp ? parseMoney(cashRecInp.value) : (cashRecRow ? parseMoney(cashRecRow.lastElementChild.textContent) : 0);
-
-      var cleanTotal = 2000 + todayCash;
-      var cleanCounter = cleanTotal - cashRec;
-
-      if (totalRow && totalRow.lastElementChild) totalRow.lastElementChild.textContent = cleanTotal.toLocaleString("en-IN");
-      if (netCashRow && netCashRow.lastElementChild) netCashRow.lastElementChild.textContent = cleanTotal.toLocaleString("en-IN");
-      if (counterRow && counterRow.lastElementChild) counterRow.lastElementChild.textContent = cleanCounter.toLocaleString("en-IN");
-    }
-  }
-
-  // B. Fix Prev Month Cash (₹0 -> ₹23,056) strictly inside MONTHLY CASH POOL
-  var prevRow = findRowInSection("MONTHLY CASH POOL", "Prev Month Cash");
-  if (prevRow && prevRow.lastElementChild) {
-    var prevCell = prevRow.lastElementChild;
-    var prevVal = parseMoney(prevCell.textContent);
-    if (prevVal === 0) {
-      var fixedPrev = 23056;
-      var editBtn = prevCell.querySelector("button");
-      if (editBtn && prevCell.childNodes.length > 0) {
-        prevCell.childNodes[0].textContent = "₹" + fixedPrev.toLocaleString("en-IN") + " ";
-      } else {
-        prevCell.textContent = "₹" + fixedPrev.toLocaleString("en-IN");
-      }
-
-      var recRow = findRowInSection("MONTHLY CASH POOL", "+ Month Cash Received");
-      var expRow = findRowInSection("MONTHLY CASH POOL", "− Month General Expenses") || findRowInSection("MONTHLY CASH POOL", "- Month General Expenses");
-      var availRow = findRowInSection("MONTHLY CASH POOL", "Total Available Cash");
-
-      var mRec = recRow ? parseMoney(recRow.lastElementChild.textContent) : 0;
-      var mExp = expRow ? parseMoney(expRow.lastElementChild.textContent) : 0;
-      var cleanAvail = fixedPrev + mRec - mExp;
-
-      if (availRow && availRow.lastElementChild) {
-        availRow.lastElementChild.textContent = "₹" + cleanAvail.toLocaleString("en-IN");
-      }
-    }
-  }
-}
-
-setTimeout(fixMobileCashAndPool, 1200);
-setTimeout(fixMobileCashAndPool, 3000);
-setTimeout(fixMobileCashAndPool, 5500);
-document.addEventListener("click", function(e) {
-  if (e.target && e.target.closest && e.target.closest("button")) {
-    setTimeout(fixMobileCashAndPool, 500);
-    setTimeout(fixMobileCashAndPool, 1800);
+    setTimeout(fixAllDevicesCashAndPool, 500);
   }
 });
 </script>
