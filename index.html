@@ -3788,6 +3788,50 @@ document.addEventListener("click", function(e) {
     exportNewActiveDayXlsx();
   }
 }, true);
+// ============================================================
+// FIX OPENING CASH CARRYOVER (IGNORE YESTERDAY'S EXPENSES)
+// ============================================================
+function fixOpeningCashCarryover() {
+  if (typeof state === "undefined" || !state.daily || typeof activeDate === "undefined" || !activeDate) return;
+
+  var dp = activeDate.split("-");
+  if (dp.length !== 3) return;
+  var curDate = new Date(Number(dp[2]), Number(dp[1]) - 1, Number(dp[0]));
+  curDate.setDate(curDate.getDate() - 1);
+  var prevKey = String(curDate.getDate()).padStart(2, "0") + "-" +
+                String(curDate.getMonth() + 1).padStart(2, "0") + "-" +
+                curDate.getFullYear();
+
+  var prev = state.daily[prevKey];
+  var curr = state.daily[activeDate];
+  if (!prev || !curr) return;
+
+  var prevSales = Array.isArray(prev.sales) ? prev.sales : [];
+  var prevCashSales = prevSales.reduce(function(s, r) { return s + (Number(r.cash) || 0); }, 0);
+  var prevExpList = Array.isArray(prev.expenses) ? prev.expenses : [];
+  var prevExp = prevExpList.length > 0
+    ? prevExpList.reduce(function(s, e) { return s + (Number(e.amount) || 0); }, 0)
+    : (Number(prev.totalExpenses) || 0);
+
+  var prevCleanClosing = (Number(prev.openingCash) || 0) + prevCashSales - (Number(prev.cashReceived) || 0);
+  var oldBuggyClosing = prevCleanClosing - prevExp;
+
+  // If today's opening cash matches the old buggy (expense-deducted) carryover, fix it
+  if (prevExp > 0 && Number(curr.openingCash) === oldBuggyClosing) {
+    curr.openingCash = prevCleanClosing;
+    prev.closingCash = prevCleanClosing;
+
+    var openInput = document.querySelector('#panel-daily input[id*="opening"], #panel-daily input[id*="Opening"]');
+    if (openInput) openInput.value = prevCleanClosing;
+
+    if (typeof recalculateAllCashDetails === "function") recalculateAllCashDetails();
+    if (typeof saveState === "function") saveState();
+    if (typeof syncToCloud === "function") syncToCloud();
+  }
+}
+
+setTimeout(fixOpeningCashCarryover, 800);
+setInterval(fixOpeningCashCarryover, 2000);
 </script>
 </body>
 </html>
