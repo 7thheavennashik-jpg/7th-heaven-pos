@@ -3880,53 +3880,56 @@ function fixAllDevicesCashAndPool() {
     }
   }
 
-  // 2. Fix 03-12-2026 Opening Cash (-1210 -> 2000) & recalculate CASH DETAILS directly
+  // 2. Find the CASH DETAILS table directly (no ID guessing)
   var bodyTxt = document.body ? document.body.innerText : "";
-  if (bodyTxt.indexOf("03-12-2026") !== -1) {
-    var anchor = document.getElementById("reconcileActualCash");
-    var cashTable = anchor ? anchor.closest("table") : null;
+  if (bodyTxt.indexOf("03-12-2026") === -1) return;
 
-    if (cashTable) {
-      var rows = {};
-      cashTable.querySelectorAll("tr").forEach(function(tr) {
-        if (tr.cells && tr.cells.length >= 2) {
-          var label = tr.cells[0].textContent.trim();
-          rows[label] = tr;
-        }
-      });
-
-      var openRow = rows["OPENING CASH"];
-      if (openRow) {
-        var openInp = openRow.querySelector("input");
-        var openCell = openRow.cells[openRow.cells.length - 1];
-        var val = openInp
-          ? Number(openInp.value)
-          : Number(openCell.textContent.replace(/[^0-9.-]/g, ""));
-
-        if (val === -1210) {
-          if (openInp) openInp.value = 2000;
-          else openCell.textContent = "2000";
-
-          var todayCash = rows["Today cash"]
-            ? Number(rows["Today cash"].cells[rows["Today cash"].cells.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0
-            : 0;
-          var cashRecRow = rows["Cash Received"];
-          var cashRecInp = cashRecRow ? cashRecRow.querySelector("input") : null;
-          var cashRec = cashRecInp
-            ? Number(cashRecInp.value) || 0
-            : (cashRecRow ? Number(cashRecRow.cells[cashRecRow.cells.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0 : 0);
-
-          var cleanTotal = 2000 + todayCash;
-          var cleanCounter = cleanTotal - cashRec;
-
-          if (rows["Total"]) rows["Total"].cells[rows["Total"].cells.length - 1].textContent = cleanTotal.toLocaleString("en-IN");
-          if (rows["Net Cash"]) rows["Net Cash"].cells[rows["Net Cash"].cells.length - 1].textContent = cleanTotal.toLocaleString("en-IN");
-          if (rows["Counter Cash"]) rows["Counter Cash"].cells[rows["Counter Cash"].cells.length - 1].textContent = cleanCounter.toLocaleString("en-IN");
-
-          if (typeof syncDenominationVsTotal === "function") syncDenominationVsTotal();
-        }
-      }
+  var cashTable = null;
+  document.querySelectorAll("table").forEach(function(tbl) {
+    var t = tbl.textContent || "";
+    if (t.indexOf("OPENING CASH") !== -1 && t.indexOf("Counter Cash") !== -1) {
+      cashTable = tbl;
     }
+  });
+  if (!cashTable) return;
+
+  var rows = {};
+  cashTable.querySelectorAll("tr").forEach(function(tr) {
+    if (tr.cells && tr.cells.length >= 2) {
+      rows[tr.cells[0].textContent.trim()] = tr;
+    }
+  });
+
+  var openRow = rows["OPENING CASH"];
+  if (!openRow) return;
+
+  var openInp = openRow.querySelector("input");
+  var openCell = openRow.cells[openRow.cells.length - 1];
+  var val = openInp
+    ? Number(openInp.value)
+    : Number(openCell.textContent.replace(/[^0-9.-]/g, ""));
+
+  if (val === -1210) {
+    if (openInp) openInp.value = 2000;
+    else openCell.textContent = "2000";
+
+    var todayCash = rows["Today cash"]
+      ? Number(rows["Today cash"].cells[rows["Today cash"].cells.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0
+      : 0;
+    var cashRecRow = rows["Cash Received"];
+    var cashRecInp = cashRecRow ? cashRecRow.querySelector("input") : null;
+    var cashRec = cashRecInp
+      ? Number(cashRecInp.value) || 0
+      : (cashRecRow ? Number(cashRecRow.cells[cashRecRow.cells.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0 : 0);
+
+    var cleanTotal = 2000 + todayCash;
+    var cleanCounter = cleanTotal - cashRec;
+
+    if (rows["Total"]) rows["Total"].cells[rows["Total"].cells.length - 1].textContent = cleanTotal.toLocaleString("en-IN");
+    if (rows["Net Cash"]) rows["Net Cash"].cells[rows["Net Cash"].cells.length - 1].textContent = cleanTotal.toLocaleString("en-IN");
+    if (rows["Counter Cash"]) rows["Counter Cash"].cells[rows["Counter Cash"].cells.length - 1].textContent = cleanCounter.toLocaleString("en-IN");
+
+    if (typeof syncDenominationVsTotal === "function") syncDenominationVsTotal();
   }
 }
 
