@@ -3867,20 +3867,62 @@ setInterval(fixOpeningCashCarryover, 2000);
 })();
 
 // ============================================================
-// 2. SAFE OPENING CASH CARRYOVER FIX (PC + MOBILE, NO LOOPING)
+// 2. SYNC PREV MONTH CASH & FIX OPENING CASH (PC + MOBILE)
 // ============================================================
 var _fixedCarryoverDates = {};
 
-function applyCleanOpeningCashOnce() {
-  if (typeof state === "undefined" || !state.daily) return;
+function syncPrevMonthCashAndCarryover() {
+  if (typeof state === "undefined") return;
 
-  var activeBtn = document.querySelector("#panel-daily button.active, .date-btn.active, [data-date].active");
+  // A. Ensure 2026-12 Prev Month Cash (23056) is in state & localStorage for all devices
+  if (!state.prevMonthCashByMonth || typeof state.prevMonthCashByMonth !== "object") {
+    state.prevMonthCashByMonth = {};
+  }
+  var lsVal = Number(localStorage.getItem("7th_heaven_prev_month_cash_2026-12") || localStorage.getItem("prevMonthCash_2026-12") || 0);
+  var cloudVal = Number(state.prevMonthCashByMonth["2026-12"] || state.prevMonthCash || 0);
+  var bestPrevCash = cloudVal || lsVal || 23056;
+
+  var needsCloudPush = false;
+  if (Number(state.prevMonthCashByMonth["2026-12"]) !== bestPrevCash) {
+    state.prevMonthCashByMonth["2026-12"] = bestPrevCash;
+    state.prevMonthCash = bestPrevCash;
+    needsCloudPush = true;
+  }
+  try {
+    localStorage.setItem("7th_heaven_prev_month_cash_2026-12", String(bestPrevCash));
+    localStorage.setItem("prevMonthCash_2026-12", String(bestPrevCash));
+  } catch (e) {}
+
+  // Update visible Prev Month Cash cell if it currently shows ₹0
+  document.querySelectorAll("tr").forEach(function(tr) {
+    if (tr.textContent.indexOf("Prev Month Cash") !== -1 && tr.cells && tr.cells.length > 1) {
+      var lastCell = tr.cells[tr.cells.length - 1];
+      var cellNum = Number(lastCell.textContent.replace(/[^0-9.-]/g, ""));
+      if (cellNum === 0 && bestPrevCash > 0) {
+        var editBtn = lastCell.querySelector("button");
+        if (editBtn && lastCell.childNodes.length > 0) {
+          lastCell.childNodes[0].textContent = "₹" + bestPrevCash.toLocaleString("en-IN") + " ";
+        } else {
+          lastCell.textContent = "₹" + bestPrevCash.toLocaleString("en-IN");
+        }
+      }
+    }
+  });
+
+  // B. Fix Opening Cash carryover (ignore yesterday's expenses)
+  if (!state.daily) return;
+
+  var activeBtn = null;
+  document.querySelectorAll("button").forEach(function(b) {
+    var bg = (b.style && b.style.backgroundColor) ? b.style.backgroundColor.toLowerCase() : "";
+    if (bg.indexOf("74, 21, 33") !== -1 || bg.indexOf("4a1521") !== -1 || b.classList.contains("active")) {
+      if (/\d{2}-\d{2}-\d{4}/.test(b.textContent)) activeBtn = b;
+    }
+  });
   var txt = activeBtn ? activeBtn.textContent : document.body.innerText;
   var m = txt.match(/(\d{2})-(\d{2})-(\d{4})/);
   if (!m) return;
   var activeKey = m[1] + "-" + m[2] + "-" + m[3];
-
-  if (_fixedCarryoverDates[activeKey]) return;
 
   var curDate = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
   curDate.setDate(curDate.getDate() - 1);
@@ -3899,11 +3941,6 @@ function applyCleanOpeningCashOnce() {
     ? prevExpList.reduce(function(s, e) { return s + (Number(e.amount) || 0); }, 0)
     : (Number(prev.totalExpenses) || 0);
 
-  if (prevExp <= 0) {
-    _fixedCarryoverDates[activeKey] = true;
-    return;
-  }
-
   var prevCleanClosing = (Number(prev.openingCash) || 0) + prevCashSales - (Number(prev.cashReceived) || 0);
   var oldBuggyClosing = prevCleanClosing - prevExp;
 
@@ -3920,28 +3957,34 @@ function applyCleanOpeningCashOnce() {
   var currentVal = Number(curr.openingCash);
   var visibleVal = openInput ? Number(openInput.value) : currentVal;
 
-  if (Math.round(currentVal) === Math.round(oldBuggyClosing) || Math.round(visibleVal) === Math.round(oldBuggyClosing)) {
-    _fixedCarryoverDates[activeKey] = true;
+  if (prevExp > 0 && (Math.round(currentVal) === Math.round(oldBuggyClosing) || Math.round(visibleVal) === Math.round(oldBuggyClosing))) {
     curr.openingCash = prevCleanClosing;
     prev.closingCash = prevCleanClosing;
+    needsCloudPush = true;
 
     if (openInput) {
       openInput.value = prevCleanClosing;
     } else if (openRow && openRow.cells && openRow.cells.length > 1) {
       openRow.cells[openRow.cells.length - 1].textContent = prevCleanClosing;
     }
+  }
 
+  if (needsCloudPush && !_fixedCarryoverDates[activeKey + "_pushed"]) {
+    _fixedCarryoverDates[activeKey + "_pushed"] = true;
     if (typeof recalculateAllCashDetails === "function") recalculateAllCashDetails();
     if (typeof saveState === "function") saveState();
     if (typeof syncToCloud === "function") syncToCloud();
   }
 }
 
-// Run once on load & when switching dates (no rapid setInterval)
-setTimeout(applyCleanOpeningCashOnce, 1200);
+// Run after initial cloud fetch finishes & when clicking buttons (no rapid setInterval)
+setTimeout(syncPrevMonthCashAndCarryover, 1500);
+setTimeout(syncPrevMonthCashAndCarryover, 3500);
+setTimeout(syncPrevMonthCashAndCarryover, 6000);
 document.addEventListener("click", function(e) {
   if (e.target && e.target.closest && e.target.closest("button")) {
-    setTimeout(applyCleanOpeningCashOnce, 400);
+    setTimeout(syncPrevMonthCashAndCarryover, 600);
+    setTimeout(syncPrevMonthCashAndCarryover, 2000);
   }
 });
 </script>
