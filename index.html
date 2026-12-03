@@ -3850,6 +3850,95 @@ function fixOpeningCashCarryover() {
 
 setTimeout(fixOpeningCashCarryover, 800);
 setInterval(fixOpeningCashCarryover, 2000);
+  // ============================================================
+// 1. LOCK DRAWER STATUS ROW HEIGHT (STOPS SCREEN SHAKING)
+// ============================================================
+(function() {
+  var st = document.createElement("style");
+  st.textContent =
+    "#panel-daily table td, #panel-daily table th { overflow-wrap: break-word; }" +
+    "#panel-daily tr:last-child td { min-height: 40px; }";
+  document.head.appendChild(st);
+})();
+
+// ============================================================
+// 2. SAFE OPENING CASH CARRYOVER FIX (PC + MOBILE, NO LOOPING)
+// ============================================================
+var _fixedCarryoverDates = {};
+
+function applyCleanOpeningCashOnce() {
+  if (typeof state === "undefined" || !state.daily) return;
+
+  var activeBtn = document.querySelector("#panel-daily button.active, .date-btn.active, [data-date].active");
+  var txt = activeBtn ? activeBtn.textContent : document.body.innerText;
+  var m = txt.match(/(\d{2})-(\d{2})-(\d{4})/);
+  if (!m) return;
+  var activeKey = m[1] + "-" + m[2] + "-" + m[3];
+
+  if (_fixedCarryoverDates[activeKey]) return;
+
+  var curDate = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  curDate.setDate(curDate.getDate() - 1);
+  var prevKey = String(curDate.getDate()).padStart(2, "0") + "-" +
+                String(curDate.getMonth() + 1).padStart(2, "0") + "-" +
+                curDate.getFullYear();
+
+  var prev = state.daily[prevKey];
+  var curr = state.daily[activeKey];
+  if (!prev || !curr) return;
+
+  var prevSales = Array.isArray(prev.sales) ? prev.sales : [];
+  var prevCashSales = prevSales.reduce(function(s, r) { return s + (Number(r.cash) || 0); }, 0);
+  var prevExpList = Array.isArray(prev.expenses) ? prev.expenses : [];
+  var prevExp = prevExpList.length > 0
+    ? prevExpList.reduce(function(s, e) { return s + (Number(e.amount) || 0); }, 0)
+    : (Number(prev.totalExpenses) || 0);
+
+  if (prevExp <= 0) {
+    _fixedCarryoverDates[activeKey] = true;
+    return;
+  }
+
+  var prevCleanClosing = (Number(prev.openingCash) || 0) + prevCashSales - (Number(prev.cashReceived) || 0);
+  var oldBuggyClosing = prevCleanClosing - prevExp;
+
+  var openRow = null;
+  var openInput = null;
+  document.querySelectorAll("tr").forEach(function(tr) {
+    if (tr.textContent.indexOf("OPENING CASH") !== -1) {
+      openRow = tr;
+      var inp = tr.querySelector("input");
+      if (inp) openInput = inp;
+    }
+  });
+
+  var currentVal = Number(curr.openingCash);
+  var visibleVal = openInput ? Number(openInput.value) : currentVal;
+
+  if (Math.round(currentVal) === Math.round(oldBuggyClosing) || Math.round(visibleVal) === Math.round(oldBuggyClosing)) {
+    _fixedCarryoverDates[activeKey] = true;
+    curr.openingCash = prevCleanClosing;
+    prev.closingCash = prevCleanClosing;
+
+    if (openInput) {
+      openInput.value = prevCleanClosing;
+    } else if (openRow && openRow.cells && openRow.cells.length > 1) {
+      openRow.cells[openRow.cells.length - 1].textContent = prevCleanClosing;
+    }
+
+    if (typeof recalculateAllCashDetails === "function") recalculateAllCashDetails();
+    if (typeof saveState === "function") saveState();
+    if (typeof syncToCloud === "function") syncToCloud();
+  }
+}
+
+// Run once on load & when switching dates (no rapid setInterval)
+setTimeout(applyCleanOpeningCashOnce, 1200);
+document.addEventListener("click", function(e) {
+  if (e.target && e.target.closest && e.target.closest("button")) {
+    setTimeout(applyCleanOpeningCashOnce, 400);
+  }
+});
 </script>
 </body>
 </html>
