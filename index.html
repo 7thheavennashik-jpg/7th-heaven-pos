@@ -3702,7 +3702,12 @@ function syncDenominationVsTotal() {
 document.addEventListener("input", function() {
   setTimeout(syncDenominationVsTotal, 50);
 });
-setInterval(syncDenominationVsTotal, 1000);
+setTimeout(syncDenominationVsTotal, 1500);
+document.addEventListener("click", function(e) {
+  if (e.target && e.target.closest && e.target.closest("button")) {
+    setTimeout(syncDenominationVsTotal, 450);
+  }
+});
   // ============================================================
 // MANUAL "EXPORT ACTIVE DAY (.xlsx)" — NEW 3-TAB POS FORMAT
 // ============================================================
