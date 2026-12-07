@@ -2859,8 +2859,12 @@ function getSavedCashReceivedForDate(dateStr) {
   if (!dateStr) return 0;
   var backup = getJsonStore(CASH_RECEIVED_KEY);
   var day = (typeof state !== "undefined" && state.daily && state.daily[dateStr]) ? state.daily[dateStr] : {};
-  if (day.cashReceived !== undefined) return Number(day.cashReceived) || 0;
-  if (backup[dateStr] !== undefined) return Number(backup[dateStr]) || 0;
+   var dayRec = (day.cashReceived !== undefined) ? (Number(day.cashReceived) || 0) : 0;
+  var bakRec = (backup[dateStr] !== undefined) ? (Number(backup[dateStr]) || 0) : 0;
+  if (dayRec > 0) return dayRec;
+  if (bakRec > 0) return bakRec;
+  if (day.cashReceived !== undefined) return dayRec;
+  if (backup[dateStr] !== undefined) return bakRec;
   if (day.safeDrop !== undefined) return Number(day.safeDrop) || 0;
   return 0;
 }
