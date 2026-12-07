@@ -3113,7 +3113,7 @@ function getSelectedMonthlyReportKey() {
 }
 
 function getFixedOverheadsStore() {
-  if (typeof state !== "undefined" && state.fixedOverheadsByMonth) {
+ if (typeof state !== "undefined" && state.fixedOverheadsByMonth && Object.keys(state.fixedOverheadsByMonth).length > 0) {
     return state.fixedOverheadsByMonth;
   }
   try {
