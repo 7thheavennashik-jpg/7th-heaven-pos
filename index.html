@@ -923,6 +923,34 @@ function saveState(){
     window._cloudSyncTimer = setTimeout(pushToCloud, 800);
   }
 }
+var APP_BUILD_VERSION = '2026-12-08-v2';
+(function setupAutoVersionRefresh() {
+  if (window._versionWatcherAdded) return;
+  window._versionWatcherAdded = true;
+  function checkForNewAppVersion() {
+    if (window._isCloudSaving) return;
+    fetch(window.location.pathname + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function(res) { return res.text(); })
+      .then(function(html) {
+        var match = html.match(/var\s+APP_BUILD_VERSION\s*=\s*['"]([0-9A-Za-z._-]+)['"]/);
+        if (match && match[1] && match[1] !== APP_BUILD_VERSION) {
+          if (sessionStorage.getItem('pos_reloaded_ver') === match[1]) return;
+          sessionStorage.setItem('pos_reloaded_ver', match[1]);
+          var badge = document.getElementById('syncText');
+          if (badge) badge.textContent = 'Updating App...';
+          setTimeout(function() {
+            window.location.replace(window.location.pathname + '?v=' + encodeURIComponent(match[1]));
+          }, 400);
+        }
+      })
+      .catch(function() {});
+  }
+  setTimeout(checkForNewAppVersion, 3000);
+  setInterval(checkForNewAppVersion, 120000);
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) checkForNewAppVersion();
+  });
+})();
 
 window._isCloudSaving = false;
 if (!window._cloudUnloadGuardAdded) {
