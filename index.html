@@ -923,7 +923,7 @@ function saveState(){
     window._cloudSyncTimer = setTimeout(pushToCloud, 800);
   }
 }
-var APP_BUILD_VERSION = '2026-12-10-v1';
+var APP_BUILD_VERSION = '2026-12-10-v2';
 (function setupAutoVersionRefresh() {
   if (window._versionWatcherAdded) return;
   window._versionWatcherAdded = true;
@@ -1028,53 +1028,68 @@ function pushToCloud(){
   });
 }
 
-function syncWithCloud(){
-  if(!CLOUD_BACKEND_URL) return;
-  document.getElementById('syncText').textContent = 'Fetching Cloud Data...';
-  fetch(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data')
-  .then(function(res){ return res.json(); })
-  .then(function(data){
-    cloudSyncInitialized = true;
-    if(data && data.value){
-      var cloudObj = JSON.parse(data.value);
-      state.daily = cloudObj.daily || {};
-      state.invoices = cloudObj.invoices || [];
-      if(cloudObj.passwords){
-        Object.assign(ROLE_PASSWORDS, cloudObj.passwords);
+    function syncWithCloud(){
+    if(!CLOUD_BACKEND_URL || window._isCloudFetching) return;
+    window._isCloudFetching = true;
+    var syncEl = document.getElementById('syncText');
+    if(syncEl) syncEl.textContent = 'Fetching Cloud Data...';
+
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timeoutId = setTimeout(function(){
+      if(controller) controller.abort();
+    }, 12000);
+
+    fetch(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data&_t=' + Date.now(), {
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined
+    })
+    .then(function(res){ return res.json(); })
+    .then(function(data){
+      clearTimeout(timeoutId);
+      window._isCloudFetching = false;
+      cloudSyncInitialized = true;
+      if(data && data.value){
+        var cloudObj = JSON.parse(data.value);
+        state.daily = cloudObj.daily || {};
+        state.invoices = cloudObj.invoices || [];
+        if(cloudObj.passwords){
+          Object.assign(ROLE_PASSWORDS, cloudObj.passwords);
+        }
+        if(cloudObj.fixedOverheadsByMonth && Object.keys(cloudObj.fixedOverheadsByMonth).length > 0){
+          state.fixedOverheadsByMonth = cloudObj.fixedOverheadsByMonth;
+          try {
+            localStorage.setItem('7th_heaven_fixed_overheads_v1', JSON.stringify(cloudObj.fixedOverheadsByMonth));
+          } catch(e){}
+        }
       }
-      if(cloudObj.fixedOverheadsByMonth && Object.keys(cloudObj.fixedOverheadsByMonth).length > 0){
-        state.fixedOverheadsByMonth = cloudObj.fixedOverheadsByMonth;
-        try {
-          localStorage.setItem('7th_heaven_fixed_overheads_v1', JSON.stringify(cloudObj.fixedOverheadsByMonth));
-        } catch(e){}
+
+      var today = getTodayStr();
+      if(!state.daily[today]){
+        state.daily[today] = {
+          sales: [{ cash:'', upi:'', swiggy:'', zomato:'', other:'' }],
+          expenses: [{ category:'', amount:'', method:'Cash' }],
+          wastage: []
+        };
       }
-    }
+      state.activeDate = today;
 
-    var today = getTodayStr();
-    if(!state.daily[today]){
-      state.daily[today] = {
-        sales: [{ cash:'', upi:'', swiggy:'', zomato:'', other:'' }],
-        expenses: [{ category:'', amount:'', method:'Cash' }],
-        wastage: []
-      };
-    }
-    state.activeDate = today;
+      if(syncEl) syncEl.textContent = 'Live Cloud Synced';
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ daily: state.daily, invoices: state.invoices }));
+        localStorage.setItem(PASSWORDS_STORAGE_KEY, JSON.stringify(ROLE_PASSWORDS));
+      } catch(e){}
 
-    document.getElementById('syncText').textContent = 'Live Cloud Synced';
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ daily: state.daily, invoices: state.invoices }));
-      localStorage.setItem(PASSWORDS_STORAGE_KEY, JSON.stringify(ROLE_PASSWORDS));
-    } catch(e){}
-
-    renderAll();
-    renderInvoiceHistory();
-    renderProfitSharingPanel();
-    if(typeof renderAdminFixedOverheads === 'function') renderAdminFixedOverheads();
-  }).catch(function(){
-    cloudSyncInitialized = true;
-    document.getElementById('syncText').textContent = 'Using Local Cache';
-  });
-}
+      renderAll();
+      renderInvoiceHistory();
+      renderProfitSharingPanel();
+      if(typeof renderAdminFixedOverheads === 'function') renderAdminFixedOverheads();
+    }).catch(function(){
+      clearTimeout(timeoutId);
+      window._isCloudFetching = false;
+      cloudSyncInitialized = true;
+      if(syncEl) syncEl.textContent = 'Cloud Slow — Local Data';
+    });
+  }
 
 function factoryResetDatabaseFromUI(){
   if(!confirm("Are you 100% sure you want to wipe ALL sales, expenses, and invoices?\n\nThis will reset OPENING CASH to 0 for a clean live start.")) {
