@@ -923,7 +923,7 @@ function saveState(){
     window._cloudSyncTimer = setTimeout(pushToCloud, 800);
   }
 }
-var APP_BUILD_VERSION = '2026-12-10-v3';
+var APP_BUILD_VERSION = '2026-12-10-v4';
 (function setupAutoVersionRefresh() {
   if (window._versionWatcherAdded) return;
   window._versionWatcherAdded = true;
@@ -963,70 +963,99 @@ if (!window._cloudUnloadGuardAdded) {
   });
 }
 
-function pushToCloud(){
-  if(!CLOUD_BACKEND_URL || !cloudSyncInitialized) return;
-  window._isCloudSaving = true;
-  document.getElementById('syncText').textContent = 'Saving to Cloud...';
+  function fetchWithTimeout(url, options, timeoutMs) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function() {
+      if (controller) controller.abort();
+    }, timeoutMs || 12000);
+    var opts = Object.assign({}, options || {});
+    if (controller) opts.signal = controller.signal;
+    return fetch(url, opts).then(function(res) {
+      clearTimeout(timer);
+      return res;
+    }).catch(function(err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
 
-  fetch(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data')
-  .then(function(res){ return res.json(); })
-  .catch(function(){ return null; })
-  .then(function(latestData){
-    var cloudObj = {};
-    if (latestData && latestData.value) {
-      try { cloudObj = JSON.parse(latestData.value) || {}; } catch(e) {}
+  function pushToCloud(){
+    if(!CLOUD_BACKEND_URL || !cloudSyncInitialized) return;
+    if(window._isCloudSaving) {
+      window._pendingCloudPush = true;
+      return;
     }
+    window._isCloudSaving = true;
+    window._pendingCloudPush = false;
+    var syncEl = document.getElementById('syncText');
+    if(syncEl) syncEl.textContent = 'Saving to Cloud...';
 
-    var cloudDaily = cloudObj.daily || {};
-    var mergedDaily = Object.assign({}, cloudDaily);
-    var activeD = state.activeDate;
+    fetchWithTimeout(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data&_t=' + Date.now(), { cache: 'no-store' }, 12000)
+    .then(function(res){ return res.json(); })
+    .then(function(latestData){
+      var cloudObj = {};
+      if (latestData && latestData.value) {
+        try { cloudObj = JSON.parse(latestData.value) || {}; } catch(e) {}
+      }
 
-    Object.keys(state.daily || {}).forEach(function(d) {
-      if (!mergedDaily[d] || d === activeD) {
-        var localRec = Object.assign({}, state.daily[d]);
-        var cloudRec = cloudDaily[d] || {};
-        if ((!localRec.cashReceived || Number(localRec.cashReceived) === 0) && Number(cloudRec.cashReceived) > 0 && d !== activeD) {
-          localRec.cashReceived = cloudRec.cashReceived;
+      var cloudDaily = cloudObj.daily || {};
+      var mergedDaily = Object.assign({}, cloudDaily);
+      var activeD = state.activeDate;
+
+      Object.keys(state.daily || {}).forEach(function(d) {
+        if (!mergedDaily[d] || d === activeD) {
+          var localRec = Object.assign({}, state.daily[d]);
+          var cloudRec = cloudDaily[d] || {};
+          if ((!localRec.cashReceived || Number(localRec.cashReceived) === 0) && Number(cloudRec.cashReceived) > 0 && d !== activeD) {
+            localRec.cashReceived = cloudRec.cashReceived;
+          }
+          if ((!localRec.manualOpeningCash || Number(localRec.manualOpeningCash) === 0) && Number(cloudRec.manualOpeningCash) > 0 && d !== activeD) {
+            localRec.manualOpeningCash = cloudRec.manualOpeningCash;
+          }
+          mergedDaily[d] = localRec;
         }
-        if ((!localRec.manualOpeningCash || Number(localRec.manualOpeningCash) === 0) && Number(cloudRec.manualOpeningCash) > 0 && d !== activeD) {
-          localRec.manualOpeningCash = cloudRec.manualOpeningCash;
-        }
-        mergedDaily[d] = localRec;
+      });
+      state.daily = mergedDaily;
+
+      var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
+      var cloudOverheads = cloudObj.fixedOverheadsByMonth || {};
+      var mergedOverheads = (Object.keys(localOverheads).length > 0)
+        ? Object.assign({}, cloudOverheads, localOverheads)
+        : cloudOverheads;
+      state.fixedOverheadsByMonth = mergedOverheads;
+
+      var cloudInvoices = cloudObj.invoices || [];
+      var mergedInvoices = (state.invoices && state.invoices.length >= cloudInvoices.length) ? state.invoices : cloudInvoices;
+
+      return fetchWithTimeout(CLOUD_BACKEND_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          key: '7th_heaven_master_data',
+          value: JSON.stringify({
+            daily: mergedDaily,
+            invoices: mergedInvoices,
+            passwords: ROLE_PASSWORDS,
+            fixedOverheadsByMonth: mergedOverheads
+          })
+        })
+      }, 12000);
+    }).then(function(){
+      window._isCloudSaving = false;
+      if(syncEl) syncEl.textContent = 'Synced & Saved';
+      if(window._pendingCloudPush) {
+        window._pendingCloudPush = false;
+        setTimeout(pushToCloud, 300);
+      }
+    }).catch(function(){
+      window._isCloudSaving = false;
+      if(syncEl) syncEl.textContent = 'Saved Locally';
+      if(window._pendingCloudPush) {
+        window._pendingCloudPush = false;
+        setTimeout(pushToCloud, 1000);
       }
     });
-    state.daily = mergedDaily;
-
-    var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
-    var cloudOverheads = cloudObj.fixedOverheadsByMonth || {};
-    var mergedOverheads = (Object.keys(localOverheads).length > 0)
-      ? Object.assign({}, cloudOverheads, localOverheads)
-      : cloudOverheads;
-    state.fixedOverheadsByMonth = mergedOverheads;
-
-    var cloudInvoices = cloudObj.invoices || [];
-    var mergedInvoices = (state.invoices && state.invoices.length >= cloudInvoices.length) ? state.invoices : cloudInvoices;
-
-    return fetch(CLOUD_BACKEND_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        key: '7th_heaven_master_data',
-        value: JSON.stringify({
-          daily: mergedDaily,
-          invoices: mergedInvoices,
-          passwords: ROLE_PASSWORDS,
-          fixedOverheadsByMonth: mergedOverheads
-        })
-      })
-    });
-  }).then(function(){
-    window._isCloudSaving = false;
-    document.getElementById('syncText').textContent = 'Synced & Saved';
-  }).catch(function(){
-    window._isCloudSaving = false;
-    document.getElementById('syncText').textContent = 'Saved Locally';
-  });
-}
+  }
 
     function syncWithCloud(){
     if(!CLOUD_BACKEND_URL || window._isCloudFetching) return;
