@@ -3730,72 +3730,78 @@ function renderMonthlyCashPoolTable() {
   }
 }
 
-if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) {
-  var origRecalcCash = recalculateAllCashDetails;
-  recalculateAllCashDetails = function() {
-    origRecalcCash.apply(this, arguments);
-    applyNewCashPoolLogic();
-  };
-  window._cashPoolHooked = true;
-}
+  if (typeof recalculateAllCashDetails === "function" && !window._cashPoolHooked) {
+    var origRecalcCash = recalculateAllCashDetails;
+    recalculateAllCashDetails = function() {
+      origRecalcCash.apply(this, arguments);
+      applyNewCashPoolLogic();
+      if (typeof syncDenominationVsTotal === "function") syncDenominationVsTotal();
+    };
+    window._cashPoolHooked = true;
+  }
 
-setTimeout(applyNewCashPoolLogic, 500);
-setInterval(renderMonthlyCashPoolTable, 1000);
-  // ============================================================
-// MATCH COUNTER DENOMINATION AGAINST "TOTAL" (OPENING + TODAY)
-// ============================================================
-function syncDenominationVsTotal() {
-  var totalInflowEl = document.getElementById("reconcileTotalInflow");
-  if (!totalInflowEl) return;
-  var expectedTotal = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
+  setTimeout(applyNewCashPoolLogic, 500);
+  setInterval(renderMonthlyCashPoolTable, 1000);
+  // =======================================================
+  // MATCH COUNTER DENOMINATION AGAINST "TOTAL" (OPENING + TODAY)
+  // =======================================================
+  function syncDenominationVsTotal() {
+    var totalInflowEl = document.getElementById("reconcileTotalInflow");
+    if (!totalInflowEl) return;
+    var expectedTotal = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
 
-  // Locate the Counter Denomination table
-  var tables = document.querySelectorAll("#panel-daily table");
-  var denomTable = null;
-  tables.forEach(function(tbl) {
-    if (tbl.textContent.indexOf("Note / Coin") !== -1 && tbl.textContent.indexOf("500") !== -1) {
-      denomTable = tbl;
-    }
-  });
-  if (!denomTable) return;
+    // Locate the Counter Denomination table
+    var tables = document.querySelectorAll("#panel-daily table");
+    var denomTable = null;
+    tables.forEach(function(tbl) {
+      if (tbl.textContent.indexOf("Note / Coin") !== -1 && tbl.textContent.indexOf("500") !== -1) {
+        denomTable = tbl;
+      }
+    });
+    if (!denomTable) return;
 
-  // Sum the physical notes/coins entered in the denomination table
-  var countedTotal = 0;
-  var rows = denomTable.querySelectorAll("tr");
-  rows.forEach(function(tr) {
-    var inp = tr.querySelector("input");
-    if (!inp) return;
-    var cells = tr.querySelectorAll("td");
-    if (cells.length >= 2) {
-      var noteVal = parseFloat(cells[0].textContent.replace(/[^0-9.-]/g, "")) || 0;
-      var count = parseFloat(inp.value) || 0;
-      countedTotal += noteVal * count;
-    }
-  });
-
-  // Update the status row to compare against Total instead of Counter Cash
-  var diff = countedTotal - expectedTotal;
-  rows.forEach(function(tr) {
-    if (tr.textContent.indexOf("Drawer Status") !== -1 || tr.textContent.indexOf("vs Counter Cash") !== -1 || tr.textContent.indexOf("vs Total") !== -1) {
+    // Sum the physical notes/coins entered in the denomination table
+    var countedTotal = 0;
+    var rows = denomTable.querySelectorAll("tr");
+    rows.forEach(function(tr) {
+      var inp = tr.querySelector("input");
+      if (!inp) return;
       var cells = tr.querySelectorAll("td");
       if (cells.length >= 2) {
-        cells[0].textContent = "Drawer Status (vs Total)";
-        var statusCell = cells[cells.length - 1];
-        if (diff === 0) {
-          statusCell.textContent = "Balanced (₹0)";
-          statusCell.style.color = "#1B5E20";
-        } else if (diff < 0) {
-          statusCell.textContent = "Shortage: ₹" + Math.abs(diff).toLocaleString("en-IN");
-          statusCell.style.color = "#B03A2E";
-        } else {
-          statusCell.textContent = "Excess: +₹" + diff.toLocaleString("en-IN");
-          statusCell.style.color = "#E65100";
-        }
-        statusCell.style.fontWeight = "700";
+        var noteVal = parseFloat(cells[0].textContent.replace(/[^0-9.-]/g, "")) || 0;
+        var count = parseFloat(inp.value) || 0;
+        countedTotal += noteVal * count;
       }
-    }
-  });
-}
+    });
+
+    // Update the status row to compare TOTAL CASH directly against Total (Opening + Today Cash)
+    var diff = Math.round((countedTotal - expectedTotal) * 100) / 100;
+    rows.forEach(function(tr) {
+      if (tr.id === "drawerStatusRow" || tr.textContent.indexOf("Drawer Status") !== -1 || tr.textContent.indexOf("vs Counter Cash") !== -1 || tr.textContent.indexOf("vs Total") !== -1) {
+        var cells = tr.querySelectorAll("td");
+        if (cells.length >= 2) {
+          cells[0].textContent = "Drawer Status (vs Total)";
+          var statusCell = document.getElementById("drawerStatusBadge") || cells[cells.length - 1];
+          if (diff === 0) {
+            tr.style.background = "#E8F8F5";
+            statusCell.style.color = "#117864";
+            statusCell.textContent = "✓ MATCHED (₹0 Variance)";
+          } else if (diff < 0) {
+            tr.style.background = "#FDEDEC";
+            statusCell.style.color = "#B03A2E";
+            statusCell.textContent = "⚠️ SHORT by ₹" + Math.abs(diff).toLocaleString("en-IN");
+          } else {
+            tr.style.background = "#FEF9E7";
+            statusCell.style.color = "#B7950B";
+            statusCell.textContent = "⚠️ EXCESS by ₹" + diff.toLocaleString("en-IN");
+          }
+          statusCell.style.fontWeight = "700";
+        }
+      }
+    });
+  }
+  window.updateDrawerStatusAlert = syncDenominationVsTotal;
+  setTimeout(syncDenominationVsTotal, 600);
 
 document.addEventListener("input", function() {
   setTimeout(syncDenominationVsTotal, 50);
