@@ -3786,45 +3786,52 @@ function renderMonthlyCashPoolTable() {
 
   setTimeout(applyNewCashPoolLogic, 500);
   setInterval(renderMonthlyCashPoolTable, 1000);
-    // =======================================================
-  // MATCH COUNTER DENOMINATION AGAINST TODAY'S COUNTER CASH
+     // =======================================================
+  // MATCH COUNTER DENOMINATION AGAINST TODAY'S "TOTAL" (OPENING + TODAY)
   // =======================================================
   function syncDenominationVsTotal() {
     var allTables = document.querySelectorAll("#panel-daily table");
     var denomTable = null;
-    var screenCounterCash = null;
+    var screenDrawerTotal = null;
+
+    var totalInflowEl = document.getElementById("reconcileTotalInflow");
+    if (totalInflowEl) {
+      screenDrawerTotal = parseFloat(totalInflowEl.textContent.replace(/[^0-9.-]/g, "")) || 0;
+    }
 
     allTables.forEach(function(tbl) {
       if (tbl.textContent.indexOf("Note / Coin") !== -1 && tbl.textContent.indexOf("500") !== -1) {
         denomTable = tbl;
       }
-      var trs = tbl.querySelectorAll("tr");
-      trs.forEach(function(tr) {
-        var tds = tr.querySelectorAll("td");
-        if (tds.length >= 2 && tds[0].textContent.trim() === "Counter Cash") {
-          screenCounterCash = parseFloat(tds[tds.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0;
-        }
-      });
+      if (screenDrawerTotal === null && tbl.textContent.indexOf("Counter Cash") !== -1) {
+        var trs = tbl.querySelectorAll("tr");
+        trs.forEach(function(tr) {
+          var tds = tr.querySelectorAll("td");
+          if (tds.length >= 2 && tds[0].textContent.trim() === "Total") {
+            screenDrawerTotal = parseFloat(tds[tds.length - 1].textContent.replace(/[^0-9.-]/g, "")) || 0;
+          }
+        });
+      }
     });
 
     if (!denomTable) return;
 
-    // Anchor Drawer Status to Today's live Counter Cash (even when viewing past dates)
+    // Anchor Drawer Status to Today's live Total (Opening + Today Cash), even when viewing past dates
     var todayStr = (typeof getTodayStr === "function") ? getTodayStr() : "";
     var activeStr = (typeof state !== "undefined" && state.activeDate) ? state.activeDate : todayStr;
-    var expectedTodayCash = 0;
+    var expectedTodayTotal = 0;
 
-    if (activeStr === todayStr && screenCounterCash !== null) {
-      expectedTodayCash = screenCounterCash;
-      window._todayLiveCounterCash = expectedTodayCash;
-      try { localStorage.setItem("7th_heaven_today_counter_cash", JSON.stringify({ date: todayStr, amount: expectedTodayCash })); } catch(e) {}
-    } else if (typeof window._todayLiveCounterCash === "number") {
-      expectedTodayCash = window._todayLiveCounterCash;
+    if (activeStr === todayStr && screenDrawerTotal !== null) {
+      expectedTodayTotal = screenDrawerTotal;
+      window._todayLiveDrawerTotal = expectedTodayTotal;
+      try { localStorage.setItem("7th_heaven_today_drawer_total", JSON.stringify({ date: todayStr, amount: expectedTodayTotal })); } catch(e) {}
+    } else if (typeof window._todayLiveDrawerTotal === "number") {
+      expectedTodayTotal = window._todayLiveDrawerTotal;
     } else {
       try {
-        var cached = JSON.parse(localStorage.getItem("7th_heaven_today_counter_cash") || "{}");
+        var cached = JSON.parse(localStorage.getItem("7th_heaven_today_drawer_total") || "{}");
         if (cached.date === todayStr && typeof cached.amount === "number") {
-          expectedTodayCash = cached.amount;
+          expectedTodayTotal = cached.amount;
         }
       } catch(e) {}
     }
@@ -3843,8 +3850,8 @@ function renderMonthlyCashPoolTable() {
       }
     });
 
-    // Update the status row to compare TOTAL CASH against Today's Counter Cash
-    var diff = Math.round((countedTotal - expectedTodayCash) * 100) / 100;
+    // Update the status row to compare TOTAL CASH against Today's Total (Opening + Today Cash)
+    var diff = Math.round((countedTotal - expectedTodayTotal) * 100) / 100;
     rows.forEach(function(tr) {
       if (tr.id === "drawerStatusRow" || tr.textContent.indexOf("Drawer Status") !== -1 || tr.textContent.indexOf("vs Counter Cash") !== -1 || tr.textContent.indexOf("vs Total") !== -1 || tr.textContent.indexOf("vs Today") !== -1) {
         var cells = tr.querySelectorAll("td");
