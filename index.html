@@ -528,6 +528,40 @@
       </tfoot>
     </table>
   </div>
+    <!-- GENERAL RAW MATERIAL EXPENDITURE (UPI / BANK - ADMIN ONLY) -->
+  <div id="adminRawMaterialCard" style="margin-top:18px; background:#FFFFFF; border:2px solid #C8D6B9; border-radius:10px; padding:16px; box-shadow:0 2px 6px rgba(0,0,0,0.04);">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+      <div>
+        <span style="font-weight:800; font-size:15px; color:#4A1521; letter-spacing:0.3px;">GENERAL RAW MATERIAL EXPENDITURE — UPI / BANK (Admin Only)</span>
+        <span id="rawMaterialMonthLabel" style="margin-left:10px; font-size:12px; color:#666;"></span>
+        <div style="font-size:11px; color:#555; margin-top:2px;">Bulk raw materials, cake boxes, bags &amp; packaging paid via UPI/Bank. Included in Total Expenses without reducing Counter Cash Pool.</div>
+      </div>
+      <button type="button" onclick="addRawMaterialRow()" style="background:#4A1521; color:#FFF; border:none; border-radius:6px; padding:7px 14px; font-size:12px; font-weight:700; cursor:pointer;">+ Add Raw Material Row</button>
+    </div>
+    <div style="overflow-x:auto;">
+      <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
+        <thead>
+          <tr style="background:#4A1521; color:#FFF;">
+            <th style="padding:7px; border:1px solid #CCC; width:36px; text-align:center;">#</th>
+            <th style="padding:7px; border:1px solid #CCC; width:130px;">Date</th>
+            <th style="padding:7px; border:1px solid #CCC; min-width:190px; text-align:left;">Supplier / Item Description</th>
+            <th style="padding:7px; border:1px solid #CCC; width:135px; text-align:right;">Amount Paid (₹)</th>
+            <th style="padding:7px; border:1px solid #CCC; width:145px;">Payment Mode</th>
+            <th style="padding:7px; border:1px solid #CCC; min-width:150px; text-align:left;">Remarks / Bill No.</th>
+            <th style="padding:7px; border:1px solid #CCC; width:36px; text-align:center;">Del</th>
+          </tr>
+        </thead>
+        <tbody id="rawMaterialTbody"></tbody>
+        <tfoot>
+          <tr style="background:#F4E8EC; font-weight:700;">
+            <td colspan="3" style="padding:8px; border:1px solid #CCC; color:#4A1521;">TOTAL GENERAL RAW MATERIAL (UPI / BANK)</td>
+            <td id="rawMaterialTotalPaid" style="padding:8px; border:1px solid #CCC; text-align:right; background:#FFF59D; color:#111;">₹0.00</td>
+            <td colspan="3" style="padding:8px; border:1px solid #CCC;"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
 </div>
 
     </section>
@@ -923,7 +957,7 @@ function saveState(){
     window._cloudSyncTimer = setTimeout(pushToCloud, 800);
   }
 }
-var APP_BUILD_VERSION = '2026-12-10-v4';
+var APP_BUILD_VERSION = '2026-12-15-v1';
 (function setupAutoVersionRefresh() {
   if (window._versionWatcherAdded) return;
   window._versionWatcherAdded = true;
@@ -1017,12 +1051,19 @@ if (!window._cloudUnloadGuardAdded) {
       });
       state.daily = mergedDaily;
 
-      var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
+            var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
       var cloudOverheads = cloudObj.fixedOverheadsByMonth || {};
       var mergedOverheads = (Object.keys(localOverheads).length > 0)
         ? Object.assign({}, cloudOverheads, localOverheads)
         : cloudOverheads;
       state.fixedOverheadsByMonth = mergedOverheads;
+
+      var localRawMat = (typeof getRawMaterialStore === 'function') ? getRawMaterialStore() : (state.rawMaterialExpensesByMonth || {});
+      var cloudRawMat = cloudObj.rawMaterialExpensesByMonth || {};
+      var mergedRawMat = (Object.keys(localRawMat).length > 0)
+        ? Object.assign({}, cloudRawMat, localRawMat)
+        : cloudRawMat;
+      state.rawMaterialExpensesByMonth = mergedRawMat;
 
       var cloudInvoices = cloudObj.invoices || [];
       var mergedInvoices = (state.invoices && state.invoices.length >= cloudInvoices.length) ? state.invoices : cloudInvoices;
@@ -1036,12 +1077,14 @@ if (!window._cloudUnloadGuardAdded) {
             daily: mergedDaily,
             invoices: mergedInvoices,
             passwords: ROLE_PASSWORDS,
-            fixedOverheadsByMonth: mergedOverheads
+            fixedOverheadsByMonth: mergedOverheads,
+            rawMaterialExpensesByMonth: mergedRawMat
           })
         })
       }, 12000);
     }).then(function(){
       window._isCloudSaving = false;
+      try { localStorage.removeItem('7th_heaven_unsynced_dirty'); } catch(e){}
       if(syncEl) syncEl.textContent = 'Synced & Saved';
       if(window._pendingCloudPush) {
         window._pendingCloudPush = false;
@@ -1049,6 +1092,7 @@ if (!window._cloudUnloadGuardAdded) {
       }
     }).catch(function(){
       window._isCloudSaving = false;
+      try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e){}
       if(syncEl) syncEl.textContent = 'Saved Locally';
       if(window._pendingCloudPush) {
         window._pendingCloudPush = false;
@@ -1057,7 +1101,17 @@ if (!window._cloudUnloadGuardAdded) {
     });
   }
 
-    function syncWithCloud(){
+  if (!window._unsyncedRetryTimer) {
+    window._unsyncedRetryTimer = setInterval(function() {
+      var dirty = false;
+      try { dirty = localStorage.getItem('7th_heaven_unsynced_dirty') === '1'; } catch(e) {}
+      if (dirty && CLOUD_BACKEND_URL && cloudSyncInitialized && !window._isCloudSaving && !window._isCloudFetching) {
+        pushToCloud();
+      }
+    }, 15000);
+  }
+
+  function syncWithCloud(){
     if(!CLOUD_BACKEND_URL || window._isCloudFetching) return;
     window._isCloudFetching = true;
     var syncEl = document.getElementById('syncText');
@@ -1077,17 +1131,46 @@ if (!window._cloudUnloadGuardAdded) {
       clearTimeout(timeoutId);
       window._isCloudFetching = false;
       cloudSyncInitialized = true;
+      var hasUnsyncedLocal = false;
+      try { hasUnsyncedLocal = localStorage.getItem('7th_heaven_unsynced_dirty') === '1'; } catch(e){}
+
       if(data && data.value){
         var cloudObj = JSON.parse(data.value);
-        state.daily = cloudObj.daily || {};
-        state.invoices = cloudObj.invoices || [];
+        if (!hasUnsyncedLocal) {
+          state.daily = cloudObj.daily || {};
+          state.invoices = cloudObj.invoices || [];
+        } else {
+          var mergedD = Object.assign({}, cloudObj.daily || {}, state.daily || {});
+          state.daily = mergedD;
+          if ((cloudObj.invoices || []).length > (state.invoices || []).length) {
+            state.invoices = cloudObj.invoices;
+          }
+        }
         if(cloudObj.passwords){
           Object.assign(ROLE_PASSWORDS, cloudObj.passwords);
         }
-        if(cloudObj.fixedOverheadsByMonth && Object.keys(cloudObj.fixedOverheadsByMonth).length > 0){
+
+        var localOv = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
+        if (hasUnsyncedLocal && Object.keys(localOv).length > 0) {
+          var combinedOv = Object.assign({}, cloudObj.fixedOverheadsByMonth || {}, localOv);
+          state.fixedOverheadsByMonth = combinedOv;
+          try { localStorage.setItem('7th_heaven_fixed_overheads_v1', JSON.stringify(combinedOv)); } catch(e){}
+        } else if(cloudObj.fixedOverheadsByMonth && Object.keys(cloudObj.fixedOverheadsByMonth).length > 0){
           state.fixedOverheadsByMonth = cloudObj.fixedOverheadsByMonth;
           try {
             localStorage.setItem('7th_heaven_fixed_overheads_v1', JSON.stringify(cloudObj.fixedOverheadsByMonth));
+          } catch(e){}
+        }
+
+        var localRm = (typeof getRawMaterialStore === 'function') ? getRawMaterialStore() : (state.rawMaterialExpensesByMonth || {});
+        if (hasUnsyncedLocal && Object.keys(localRm).length > 0) {
+          var combinedRm = Object.assign({}, cloudObj.rawMaterialExpensesByMonth || {}, localRm);
+          state.rawMaterialExpensesByMonth = combinedRm;
+          try { localStorage.setItem('7th_heaven_raw_material_expenses_v1', JSON.stringify(combinedRm)); } catch(e){}
+        } else if(cloudObj.rawMaterialExpensesByMonth && Object.keys(cloudObj.rawMaterialExpensesByMonth).length > 0){
+          state.rawMaterialExpensesByMonth = cloudObj.rawMaterialExpensesByMonth;
+          try {
+            localStorage.setItem('7th_heaven_raw_material_expenses_v1', JSON.stringify(cloudObj.rawMaterialExpensesByMonth));
           } catch(e){}
         }
       }
@@ -1102,7 +1185,7 @@ if (!window._cloudUnloadGuardAdded) {
       }
       state.activeDate = today;
 
-      if(syncEl) syncEl.textContent = 'Live Cloud Synced';
+      if(syncEl) syncEl.textContent = hasUnsyncedLocal ? 'Syncing Local Edits...' : 'Live Cloud Synced';
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ daily: state.daily, invoices: state.invoices }));
         localStorage.setItem(PASSWORDS_STORAGE_KEY, JSON.stringify(ROLE_PASSWORDS));
@@ -1112,11 +1195,15 @@ if (!window._cloudUnloadGuardAdded) {
       renderInvoiceHistory();
       renderProfitSharingPanel();
       if(typeof renderAdminFixedOverheads === 'function') renderAdminFixedOverheads();
+      if(typeof renderAdminRawMaterials === 'function') renderAdminRawMaterials();
+      if (hasUnsyncedLocal) {
+        setTimeout(pushToCloud, 500);
+      }
     }).catch(function(){
       clearTimeout(timeoutId);
       window._isCloudFetching = false;
       cloudSyncInitialized = true;
-      if(syncEl) syncEl.textContent = 'Cloud Slow — Local Data';
+      if(syncEl) syncEl.textContent = 'Cloud Slow – Local Data';
     });
   }
 
@@ -3265,14 +3352,15 @@ function getFixedOverheadsStore() {
   }
 }
 
-function saveFixedOverheadsStore(storeObj) {
-  localStorage.setItem(FIXED_OVERHEADS_STORAGE_KEY, JSON.stringify(storeObj));
-  if (typeof state !== "undefined") {
-    state.fixedOverheadsByMonth = storeObj;
-    if (typeof saveState === "function") saveState();
-    if (typeof syncToCloud === "function") syncToCloud();
+  function saveFixedOverheadsStore(storeObj) {
+    localStorage.setItem(FIXED_OVERHEADS_STORAGE_KEY, JSON.stringify(storeObj));
+    try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e) {}
+    if (typeof state !== "undefined") {
+      state.fixedOverheadsByMonth = storeObj;
+      if (typeof saveState === "function") saveState();
+    }
+    if (typeof pushToCloud === "function") pushToCloud();
   }
-}
 
 function getFixedOverheadsForMonth(ymKey) {
   var store = getFixedOverheadsStore();
@@ -3400,98 +3488,266 @@ function getFixedOverheadsPaidTotal(ymKey) {
   return rows.reduce(function(sum, r) { return sum + (Number(r.paid) || 0); }, 0);
 }
 
-function applyFixedOverheadsToMonthlySummary() {
-  var area = document.getElementById("monthlyReportArea");
-  if (!area || area.style.display === "none") return;
+  // =======================================================
+  // GENERAL RAW MATERIAL EXPENDITURE (UPI / BANK) — ADMIN ONLY
+  // =======================================================
+  var RAW_MATERIAL_STORAGE_KEY = "7th_heaven_raw_material_expenses_v1";
 
-  var ymKey = getSelectedMonthlyReportKey();
-  var fixedPaid = getFixedOverheadsPaidTotal(ymKey);
-  if (fixedPaid <= 0) return;
-
-  var totalSales = parseRupeeText("mRepSales");
-  var dailyExp = parseRupeeText("mRepExp");
-  var spoilage = parseRupeeText("mRepWaste");
-
-  var combinedExp = dailyExp + fixedPaid;
-  var newNetSales = totalSales - combinedExp - spoilage;
-
-  var expEl = document.getElementById("mRepExp");
-  var netEl = document.getElementById("mRepNet");
-  if (expEl) expEl.textContent = "₹" + combinedExp.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (netEl) netEl.textContent = "₹" + newNetSales.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  // Recalculate each partner's share line inside mRepPartners based on their existing (%)
-  var partnersBox = document.getElementById("mRepPartners");
-  if (partnersBox) {
-    var rows = partnersBox.querySelectorAll("div");
-    rows.forEach(function(row) {
-      var match = row.textContent.match(/\(([\d.]+)%\)/);
-      if (match) {
-        var pct = parseFloat(match[1]) || 0;
-        var shareAmt = (newNetSales * pct) / 100;
-        var formatted = "₹" + shareAmt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        var spans = row.querySelectorAll("span, strong, b");
-        if (spans.length > 0) {
-          spans[spans.length - 1].textContent = formatted;
-        }
-      }
-    });
+  function getRawMaterialStore() {
+    if (typeof state !== "undefined" && state.rawMaterialExpensesByMonth && Object.keys(state.rawMaterialExpensesByMonth).length > 0) {
+      return state.rawMaterialExpensesByMonth;
+    }
+    try {
+      return JSON.parse(localStorage.getItem(RAW_MATERIAL_STORAGE_KEY) || "{}");
+    } catch (e) {
+      return {};
+    }
   }
-}
 
-if (typeof generateMonthlyReport === "function") {
-  var origGenerateMonthlyReport = generateMonthlyReport;
-  generateMonthlyReport = function() {
-    origGenerateMonthlyReport.apply(this, arguments);
-    applyFixedOverheadsToMonthlySummary();
-  };
-}
+  function saveRawMaterialStore(storeObj) {
+    localStorage.setItem(RAW_MATERIAL_STORAGE_KEY, JSON.stringify(storeObj));
+    try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e) {}
+    if (typeof state !== "undefined") {
+      state.rawMaterialExpensesByMonth = storeObj;
+      if (typeof saveState === "function") saveState();
+    }
+    if (typeof pushToCloud === "function") pushToCloud();
+  }
 
-// Live-recalculate the Monthly Summary whenever Admin updates a Fixed Overhead row
-if (typeof updateFixedOverheadField === "function") {
-  var origUpdateFixedOverhead = updateFixedOverheadField;
-  updateFixedOverheadField = function() {
-    origUpdateFixedOverhead.apply(this, arguments);
+  function getRawMaterialForMonth(ymKey) {
+    var store = getRawMaterialStore();
+    if (!Array.isArray(store[ymKey])) {
+      store[ymKey] = [
+        { date: "", desc: "Bulk Raw Materials", paid: 0, mode: "UPI", remarks: "" },
+        { date: "", desc: "Cake Boxes & Carry Bags", paid: 0, mode: "UPI", remarks: "" }
+      ];
+    }
+    return store[ymKey];
+  }
+
+  function getRawMaterialPaidTotal(ymKey) {
+    var rows = getRawMaterialForMonth(ymKey);
+    return rows.reduce(function(sum, r) { return sum + (Number(r.paid) || 0); }, 0);
+  }
+
+  function renderAdminRawMaterials() {
+    var card = document.getElementById("adminRawMaterialCard");
+    var tbody = document.getElementById("rawMaterialTbody");
+    if (!card || !tbody) return;
+
+    if (typeof isFixedOverheadAdmin === "function" && !isFixedOverheadAdmin()) {
+      card.style.display = "none";
+      return;
+    }
+    card.style.display = "block";
+
+    var ymKey = getSelectedMonthlyReportKey();
+    var lbl = document.getElementById("rawMaterialMonthLabel");
+    if (lbl) lbl.textContent = "Month: " + ymKey;
+
+    var rows = getRawMaterialForMonth(ymKey);
+    var totalPaid = 0;
+    var html = "";
+
+    rows.forEach(function(r, idx) {
+      var paid = Number(r.paid) || 0;
+      totalPaid += paid;
+      html += '<tr>' +
+        '<td style="padding:6px; border:1px solid #DDD; text-align:center; font-weight:600;">' + (idx + 1) + '</td>' +
+        '<td style="padding:4px; border:1px solid #DDD;"><input type="date" value="' + escapeAttrVal(r.date || "") + '" onchange="updateRawMaterialField(' + idx + ', \'date\', this.value)" style="width:100%; border:1px solid #CCC; border-radius:4px; padding:4px; font-size:12px;"></td>' +
+        '<td style="padding:4px; border:1px solid #DDD;"><input type="text" value="' + escapeAttrVal(r.desc || "") + '" placeholder="e.g. Bulk Cream, Boxes, Bags" onchange="updateRawMaterialField(' + idx + ', \'desc\', this.value)" style="width:100%; border:1px solid #CCC; border-radius:4px; padding:5px; font-size:12px;"></td>' +
+        '<td style="padding:4px; border:1px solid #DDD;"><input type="number" step="0.01" value="' + (paid || "") + '" placeholder="0" onchange="updateRawMaterialField(' + idx + ', \'paid\', this.value)" style="width:100%; border:1px solid #CCC; border-radius:4px; padding:5px; font-size:12px; text-align:right; font-weight:700;"></td>' +
+        '<td style="padding:4px; border:1px solid #DDD;"><select onchange="updateRawMaterialField(' + idx + ', \'mode\', this.value)" style="width:100%; border:1px solid #CCC; border-radius:4px; padding:5px; font-size:12px;">' +
+          '<option value="UPI"' + ((r.mode || "UPI") === "UPI" ? " selected" : "") + '>UPI</option>' +
+          '<option value="Bank Transfer"' + (r.mode === "Bank Transfer" ? " selected" : "") + '>Bank Transfer</option>' +
+          '<option value="NEFT / IMPS"' + (r.mode === "NEFT / IMPS" ? " selected" : "") + '>NEFT / IMPS</option>' +
+        '</select></td>' +
+        '<td style="padding:4px; border:1px solid #DDD;"><input type="text" value="' + escapeAttrVal(r.remarks || "") + '" placeholder="Invoice / Vendor note" onchange="updateRawMaterialField(' + idx + ', \'remarks\', this.value)" style="width:100%; border:1px solid #CCC; border-radius:4px; padding:5px; font-size:12px;"></td>' +
+        '<td style="padding:4px; border:1px solid #DDD; text-align:center;"><button type="button" onclick="deleteRawMaterialRow(' + idx + ')" style="background:none; border:none; color:#B03A2E; font-weight:700; cursor:pointer; font-size:14px;">×</button></td>' +
+      '</tr>';
+    });
+
+    tbody.innerHTML = html;
+    var totEl = document.getElementById("rawMaterialTotalPaid");
+    if (totEl) {
+      totEl.textContent = "₹" + totalPaid.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+  }
+
+  function updateRawMaterialField(idx, field, val) {
+    if (typeof isFixedOverheadAdmin === "function" && !isFixedOverheadAdmin()) return;
+    var ymKey = getSelectedMonthlyReportKey();
+    var store = getRawMaterialStore();
+    var rows = getRawMaterialForMonth(ymKey);
+    if (!rows[idx]) return;
+
+    rows[idx][field] = (field === "paid") ? (Number(val) || 0) : val;
+    store[ymKey] = rows;
+    saveRawMaterialStore(store);
+    renderAdminRawMaterials();
     if (typeof generateMonthlyReport === "function") {
       var area = document.getElementById("monthlyReportArea");
       if (area && area.style.display !== "none") generateMonthlyReport();
     }
-  };
-}
-// ============================================================
-// 1. AUTO-ADD "FIXED OVERHEADS" SHEET TO MONTHLY EXCEL (.xlsx)
-// ============================================================
-if (typeof XLSX !== "undefined" && typeof XLSX.writeFile === "function" && !XLSX._fixedOverheadsHooked) {
-  var origXlsxWriteFile = XLSX.writeFile;
-  XLSX.writeFile = function(wb, filename, opts) {
-    try {
-      var panelMonthly = document.getElementById("panel-monthly");
-      var isMonthlyTabOpen = panelMonthly && panelMonthly.classList.contains("active");
-      if (isMonthlyTabOpen && typeof getSelectedMonthlyReportKey === "function" && typeof getFixedOverheadsForMonth === "function") {
-        var ymKey = getSelectedMonthlyReportKey();
-        var rows = getFixedOverheadsForMonth(ymKey);
-        var sheetData = [
-          ["#", "Description", "Budget Amount (INR)", "Date of Payment", "Amount Paid (INR)", "Payment Mode", "Remarks"]
-        ];
-        var totalBudget = 0, totalPaid = 0;
-        rows.forEach(function(r, i) {
-          var b = Number(r.budget) || 0;
-          var p = Number(r.paid) || 0;
-          totalBudget += b;
-          totalPaid += p;
-          sheetData.push([i + 1, r.desc || "", b, r.date || "", p, r.mode || "", r.remarks || ""]);
-        });
-        sheetData.push(["", "TOTAL FIXED OVERHEADS", totalBudget, "", totalPaid, "", ""]);
-        var ws = XLSX.utils.aoa_to_sheet(sheetData);
-        XLSX.utils.book_append_sheet(wb, ws, "Fixed Overheads");
-      }
-    } catch (err) {
-      console.error("Fixed Overheads Excel hook error:", err);
+  }
+
+  function addRawMaterialRow() {
+    if (typeof isFixedOverheadAdmin === "function" && !isFixedOverheadAdmin()) return;
+    var ymKey = getSelectedMonthlyReportKey();
+    var store = getRawMaterialStore();
+    var rows = getRawMaterialForMonth(ymKey);
+    rows.push({ date: "", desc: "", paid: 0, mode: "UPI", remarks: "" });
+    store[ymKey] = rows;
+    saveRawMaterialStore(store);
+    renderAdminRawMaterials();
+  }
+
+  function deleteRawMaterialRow(idx) {
+    if (typeof isFixedOverheadAdmin === "function" && !isFixedOverheadAdmin()) return;
+    if (!confirm("Delete this raw material expense row?")) return;
+    var ymKey = getSelectedMonthlyReportKey();
+    var store = getRawMaterialStore();
+    var rows = getRawMaterialForMonth(ymKey);
+    rows.splice(idx, 1);
+    store[ymKey] = rows;
+    saveRawMaterialStore(store);
+    renderAdminRawMaterials();
+    if (typeof generateMonthlyReport === "function") {
+      var area = document.getElementById("monthlyReportArea");
+      if (area && area.style.display !== "none") generateMonthlyReport();
     }
-    return origXlsxWriteFile.apply(this, arguments);
-  };
-  XLSX._fixedOverheadsHooked = true;
-}
+  }
+
+  document.addEventListener("change", function(e) {
+    if (e.target && e.target.type === "month") renderAdminRawMaterials();
+  });
+  document.addEventListener("click", function(e) {
+    if (e.target && e.target.innerText && e.target.innerText.indexOf("Monthly") !== -1) {
+      setTimeout(renderAdminRawMaterials, 150);
+    }
+  });
+  setTimeout(renderAdminRawMaterials, 650);
+
+  function applyFixedOverheadsToMonthlySummary() {
+    var area = document.getElementById("monthlyReportArea");
+    if (!area || area.style.display === "none") return;
+
+    var ymKey = getSelectedMonthlyReportKey();
+    var fixedPaid = getFixedOverheadsPaidTotal(ymKey);
+    var rawMatPaid = getRawMaterialPaidTotal(ymKey);
+
+    var totalSales = parseRupeeText("mRepSales");
+    var dailyExp = parseRupeeText("mRepExp");
+    var spoilage = parseRupeeText("mRepWaste");
+
+    var combinedExp = dailyExp + fixedPaid + rawMatPaid;
+    var newNetSales = totalSales - combinedExp - spoilage;
+
+    var expEl = document.getElementById("mRepExp");
+    var netEl = document.getElementById("mRepNet");
+    if (expEl) {
+      expEl.textContent = "₹" + combinedExp.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var breakdownId = "mRepExpBreakdown";
+      var bdEl = document.getElementById(breakdownId);
+      if (!bdEl) {
+        bdEl = document.createElement("div");
+        bdEl.id = breakdownId;
+        bdEl.style.cssText = "font-size:11px; color:#555; margin-top:4px; line-height:1.35; font-weight:500;";
+        expEl.parentNode.appendChild(bdEl);
+      }
+      bdEl.textContent = "Cash: ₹" + dailyExp.toLocaleString("en-IN") + " + Fixed: ₹" + fixedPaid.toLocaleString("en-IN") + " + Raw Mat (UPI): ₹" + rawMatPaid.toLocaleString("en-IN");
+    }
+    if (netEl) netEl.textContent = "₹" + newNetSales.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    // Recalculate each partner's share line inside mRepPartners based on their existing (%)
+    var partnersBox = document.getElementById("mRepPartners");
+    if (partnersBox) {
+      var rows = partnersBox.querySelectorAll("div");
+      rows.forEach(function(row) {
+        var match = row.textContent.match(/\(([\d.]+)%\)/);
+        if (match) {
+          var pct = parseFloat(match[1]) || 0;
+          var shareAmt = (newNetSales * pct) / 100;
+          var formatted = "₹" + shareAmt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          var spans = row.querySelectorAll("span, strong, b");
+          if (spans.length > 0) {
+            spans[spans.length - 1].textContent = formatted;
+          }
+        }
+      });
+    }
+  }
+
+  if (typeof generateMonthlyReport === "function") {
+    var origGenerateMonthlyReport = generateMonthlyReport;
+    generateMonthlyReport = function() {
+      origGenerateMonthlyReport.apply(this, arguments);
+      applyFixedOverheadsToMonthlySummary();
+    };
+  }
+
+  // Live-recalculate the Monthly Summary whenever Admin updates a Fixed Overhead row
+  if (typeof updateFixedOverheadField === "function") {
+    var origUpdateFixedOverhead = updateFixedOverheadField;
+    updateFixedOverheadField = function() {
+      origUpdateFixedOverhead.apply(this, arguments);
+      if (typeof generateMonthlyReport === "function") {
+        var area = document.getElementById("monthlyReportArea");
+        if (area && area.style.display !== "none") generateMonthlyReport();
+      }
+    };
+  }
+
+  // =======================================================
+  // 1. AUTO-ADD "FIXED OVERHEADS" & "RAW MATERIAL (UPI)" SHEETS TO MONTHLY EXCEL (.xlsx)
+  // =======================================================
+  if (typeof XLSX !== "undefined" && typeof XLSX.writeFile === "function" && !XLSX._fixedOverheadsHooked) {
+    var origXlsxWriteFile = XLSX.writeFile;
+    XLSX.writeFile = function(wb, filename, opts) {
+      try {
+        var panelMonthly = document.getElementById("panel-monthly");
+        var isMonthlyTabOpen = panelMonthly && panelMonthly.classList.contains("active");
+        if (isMonthlyTabOpen && typeof getSelectedMonthlyReportKey === "function" && typeof getFixedOverheadsForMonth === "function") {
+          var ymKey = getSelectedMonthlyReportKey();
+          var rows = getFixedOverheadsForMonth(ymKey);
+          var sheetData = [
+            ["#", "Description", "Budget Amount (INR)", "Date of Payment", "Amount Paid (INR)", "Payment Mode", "Remarks"]
+          ];
+          var totalBudget = 0, totalPaid = 0;
+          rows.forEach(function(r, i) {
+            var b = Number(r.budget) || 0;
+            var p = Number(r.paid) || 0;
+            totalBudget += b;
+            totalPaid += p;
+            sheetData.push([i + 1, r.desc || "", b, r.date || "", p, r.mode || "", r.remarks || ""]);
+          });
+          sheetData.push(["", "TOTAL FIXED OVERHEADS", totalBudget, "", totalPaid, "", ""]);
+          var ws = XLSX.utils.aoa_to_sheet(sheetData);
+          XLSX.utils.book_append_sheet(wb, ws, "Fixed Overheads");
+
+          if (typeof getRawMaterialForMonth === "function") {
+            var rmRows = getRawMaterialForMonth(ymKey);
+            var rmSheetData = [
+              ["#", "Date", "Supplier / Item Description", "Amount Paid (INR)", "Payment Mode", "Remarks"]
+            ];
+            var rmTotal = 0;
+            rmRows.forEach(function(r, i) {
+              var p = Number(r.paid) || 0;
+              rmTotal += p;
+              rmSheetData.push([i + 1, r.date || "", r.desc || "", p, r.mode || "UPI", r.remarks || ""]);
+            });
+            rmSheetData.push(["", "", "TOTAL GENERAL RAW MATERIAL (UPI)", rmTotal, "", ""]);
+            var wsRm = XLSX.utils.aoa_to_sheet(rmSheetData);
+            XLSX.utils.book_append_sheet(wb, wsRm, "Raw Material (UPI)");
+          }
+        }
+      } catch (err) {
+        console.error("Admin Expenses Excel hook error:", err);
+      }
+      return origXlsxWriteFile.apply(this, arguments);
+    };
+    XLSX._fixedOverheadsHooked = true;
+  }
 
 // ============================================================
 // 2. MONTHLY REPORT DRIVE BACKUP & 5-PARTNER EMAIL
