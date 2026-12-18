@@ -957,7 +957,7 @@ function saveState(){
     window._cloudSyncTimer = setTimeout(pushToCloud, 800);
   }
 }
-var APP_BUILD_VERSION = '2026-12-15-v1';
+var APP_BUILD_VERSION = '2026-12-18-v1';
 (function setupAutoVersionRefresh() {
   if (window._versionWatcherAdded) return;
   window._versionWatcherAdded = true;
@@ -997,17 +997,53 @@ if (!window._cloudUnloadGuardAdded) {
   });
 }
 
-  function fetchWithTimeout(url, options, timeoutMs) {
+    function fetchWithTimeout(url, options, timeoutMs) {
+    var ms = timeoutMs || 15000;
     var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function() {
-      if (controller) controller.abort();
-    }, timeoutMs || 12000);
+    var timer;
+    var timeoutPromise = new Promise(function(_, reject) {
+      timer = setTimeout(function() {
+        if (controller) {
+          try { controller.abort(); } catch(e) {}
+        }
+        reject(new Error('Request timed out after ' + ms + 'ms'));
+      }, ms);
+    });
     var opts = Object.assign({}, options || {});
     if (controller) opts.signal = controller.signal;
-    return fetch(url, opts).then(function(res) {
+    return Promise.race([fetch(url, opts), timeoutPromise]).then(function(res) {
       clearTimeout(timer);
       return res;
-    }).catch(function(err) {
+    }, function(err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function fetchBodyWithTimeout(url, options, timeoutMs, asJson) {
+    var ms = timeoutMs || 15000;
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer;
+    var timeoutPromise = new Promise(function(_, reject) {
+      timer = setTimeout(function() {
+        if (controller) {
+          try { controller.abort(); } catch(e) {}
+        }
+        reject(new Error('Cloud timeout after ' + ms + 'ms'));
+      }, ms);
+    });
+    var opts = Object.assign({}, options || {});
+    if (controller) opts.signal = controller.signal;
+    var workPromise = fetch(url, opts).then(function(res) {
+      if (!res.ok) {
+        throw new Error('HTTP ' + res.status);
+      }
+      return asJson ? res.json() : res.text();
+    });
+    return Promise.race([workPromise, timeoutPromise]).then(function(data) {
+      clearTimeout(timer);
+      return data;
+    }, function(err) {
       clearTimeout(timer);
       throw err;
     });
@@ -1020,12 +1056,12 @@ if (!window._cloudUnloadGuardAdded) {
       return;
     }
     window._isCloudSaving = true;
+    window._cloudSaveStartedAt = Date.now();
     window._pendingCloudPush = false;
     var syncEl = document.getElementById('syncText');
     if(syncEl) syncEl.textContent = 'Saving to Cloud...';
 
-    fetchWithTimeout(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data&_t=' + Date.now(), { cache: 'no-store' }, 12000)
-    .then(function(res){ return res.json(); })
+    fetchBodyWithTimeout(CLOUD_BACKEND_URL + '?key=7th_heaven_master_data&_t=' + Date.now(), { cache: 'no-store' }, 15000, true)
     .then(function(latestData){
       var cloudObj = {};
       if (latestData && latestData.value) {
@@ -1051,7 +1087,7 @@ if (!window._cloudUnloadGuardAdded) {
       });
       state.daily = mergedDaily;
 
-            var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
+      var localOverheads = (typeof getFixedOverheadsStore === 'function') ? getFixedOverheadsStore() : (state.fixedOverheadsByMonth || {});
       var cloudOverheads = cloudObj.fixedOverheadsByMonth || {};
       var mergedOverheads = (Object.keys(localOverheads).length > 0)
         ? Object.assign({}, cloudOverheads, localOverheads)
@@ -1068,41 +1104,73 @@ if (!window._cloudUnloadGuardAdded) {
       var cloudInvoices = cloudObj.invoices || [];
       var mergedInvoices = (state.invoices && state.invoices.length >= cloudInvoices.length) ? state.invoices : cloudInvoices;
 
-      return fetchWithTimeout(CLOUD_BACKEND_URL, {
+      var payloadStr = JSON.stringify({
+        daily: mergedDaily,
+        invoices: mergedInvoices,
+        passwords: ROLE_PASSWORDS,
+        fixedOverheadsByMonth: mergedOverheads,
+        rawMaterialExpensesByMonth: mergedRawMat
+      });
+      if (payloadStr.length > 48000) {
+        console.warn('Master JSON approaching 50k Sheets cell limit:', payloadStr.length);
+      }
+
+      return fetchBodyWithTimeout(CLOUD_BACKEND_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           key: '7th_heaven_master_data',
-          value: JSON.stringify({
-            daily: mergedDaily,
-            invoices: mergedInvoices,
-            passwords: ROLE_PASSWORDS,
-            fixedOverheadsByMonth: mergedOverheads,
-            rawMaterialExpensesByMonth: mergedRawMat
-          })
+          value: payloadStr
         })
-      }, 12000);
-    }).then(function(){
-      window._isCloudSaving = false;
-      try { localStorage.removeItem('7th_heaven_unsynced_dirty'); } catch(e){}
-      if(syncEl) syncEl.textContent = 'Synced & Saved';
-      if(window._pendingCloudPush) {
-        window._pendingCloudPush = false;
-        setTimeout(pushToCloud, 300);
+      }, 15000, false);
+    }).then(function(respText){
+      var trimmed = (respText || '').trim();
+      if (trimmed.charAt(0) === '<') {
+        throw new Error('Server returned HTML instead of save confirmation');
       }
-    }).catch(function(){
+      var serverErr = null;
+      if (trimmed.charAt(0) === '{') {
+        try {
+          var parsedResp = JSON.parse(trimmed);
+          if (parsedResp && (parsedResp.error || parsedResp.status === 'error' || parsedResp.ok === false || parsedResp.success === false)) {
+            serverErr = parsedResp.error || parsedResp.message || 'Server reported save error';
+          }
+        } catch(e) {}
+      }
+      if (serverErr) {
+        throw new Error(serverErr);
+      }
+
       window._isCloudSaving = false;
-      try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e){}
-      if(syncEl) syncEl.textContent = 'Saved Locally';
-      if(window._pendingCloudPush) {
+      window._cloudSaveStartedAt = 0;
+      if (window._pendingCloudPush) {
         window._pendingCloudPush = false;
-        setTimeout(pushToCloud, 1000);
+        if (syncEl) syncEl.textContent = 'Saving More Edits...';
+        setTimeout(pushToCloud, 300);
+      } else {
+        try { localStorage.removeItem('7th_heaven_unsynced_dirty'); } catch(e){}
+        if (syncEl) syncEl.textContent = 'Synced & Saved';
+      }
+    }).catch(function(err){
+      console.error('Cloud save failed:', err);
+      window._isCloudSaving = false;
+      window._cloudSaveStartedAt = 0;
+      try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e){}
+      if (syncEl) syncEl.textContent = 'Saved Locally (Retry Pending)';
+      if (window._pendingCloudPush) {
+        window._pendingCloudPush = false;
+        setTimeout(pushToCloud, 1500);
       }
     });
   }
 
   if (!window._unsyncedRetryTimer) {
     window._unsyncedRetryTimer = setInterval(function() {
+      if (window._isCloudSaving && window._cloudSaveStartedAt && (Date.now() - window._cloudSaveStartedAt > 40000)) {
+        console.warn('Cloud save lock timed out; resetting.');
+        window._isCloudSaving = false;
+        window._cloudSaveStartedAt = 0;
+      }
       var dirty = false;
       try { dirty = localStorage.getItem('7th_heaven_unsynced_dirty') === '1'; } catch(e) {}
       if (dirty && CLOUD_BACKEND_URL && cloudSyncInitialized && !window._isCloudSaving && !window._isCloudFetching) {
@@ -3357,9 +3425,11 @@ function getFixedOverheadsStore() {
     try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e) {}
     if (typeof state !== "undefined") {
       state.fixedOverheadsByMonth = storeObj;
-      if (typeof saveState === "function") saveState();
+            if (typeof saveState === "function") saveState();
+      else if (typeof pushToCloud === "function") pushToCloud();
+    } else if (typeof pushToCloud === "function") {
+      pushToCloud();
     }
-    if (typeof pushToCloud === "function") pushToCloud();
   }
 
 function getFixedOverheadsForMonth(ymKey) {
@@ -3509,9 +3579,11 @@ function getFixedOverheadsPaidTotal(ymKey) {
     try { localStorage.setItem('7th_heaven_unsynced_dirty', '1'); } catch(e) {}
     if (typeof state !== "undefined") {
       state.rawMaterialExpensesByMonth = storeObj;
-      if (typeof saveState === "function") saveState();
+            if (typeof saveState === "function") saveState();
+      else if (typeof pushToCloud === "function") pushToCloud();
+    } else if (typeof pushToCloud === "function") {
+      pushToCloud();
     }
-    if (typeof pushToCloud === "function") pushToCloud();
   }
 
   function getRawMaterialForMonth(ymKey) {
